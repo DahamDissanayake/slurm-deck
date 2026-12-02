@@ -5,6 +5,7 @@ expired session closes the socket with 4401."""
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -16,7 +17,8 @@ from sdweb.live.poller import Poller
 
 router = APIRouter()
 
-INTERVAL_S = 5.0
+INTERVAL_S = 5.0        # queue, pods, jobs
+NODE_INTERVAL_S = 2.0   # node stats (the stats file is rewritten every 2 s)
 NO_SESSION = 4401
 
 
@@ -48,6 +50,9 @@ async def live(ws: WebSocket) -> None:
         return
     poller = _poller(app)
     interval = float(getattr(app.state, "live_interval_s", INTERVAL_S))
+    node_interval = min(float(getattr(app.state, "live_node_interval_s", NODE_INTERVAL_S)),
+                        interval)
+    next_full = 0.0
     closed = asyncio.Event()
 
     async def watch_close() -> None:   # notice the browser leaving between ticks
@@ -63,13 +68,18 @@ async def live(ws: WebSocket) -> None:
             if await run_in_threadpool(_account_for, app, raw) != account_id:
                 await ws.close(code=NO_SESSION)
                 return
-            cluster = await run_in_threadpool(poller.cluster, raw)
-            messages = ([cluster] if cluster else []) + await run_in_threadpool(
-                poller.jobs, account_id, raw)
+            if time.monotonic() >= next_full - 0.01:
+                next_full = time.monotonic() + interval
+                cluster = await run_in_threadpool(poller.cluster, raw)
+                messages = ([cluster] if cluster else []) + await run_in_threadpool(
+                    poller.jobs, account_id, raw)
+            else:
+                fast = await run_in_threadpool(poller.node, raw)
+                messages = [fast] if fast else []
             for msg in messages:
                 await ws.send_json(msg)
             try:
-                await asyncio.wait_for(closed.wait(), timeout=interval)
+                await asyncio.wait_for(closed.wait(), timeout=node_interval)
             except TimeoutError:
                 pass
     except WebSocketDisconnect:

@@ -40,6 +40,8 @@ export const admin = {
   create: (a: NewAccount) => apiFetch<AccountRow>("/api/admin/accounts", { method: "POST", json: a }),
   disable: (id: number) => post(`/api/admin/accounts/${id}/disable`),
   enable: (id: number) => post(`/api/admin/accounts/${id}/enable`),
+  setRole: (id: number, role: "user" | "admin") =>
+    apiFetch<AccountRow>(`/api/admin/accounts/${id}/role`, { method: "PATCH", json: { role } }),
   resetPassword: (id: number) => post(`/api/admin/accounts/${id}/reset-password`),
   remove: (id: number, purge: boolean, confirm: string) =>
     apiFetch(`/api/admin/accounts/${id}?purge=${purge}`, { method: "DELETE", json: { confirm } }),

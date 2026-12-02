@@ -8,15 +8,17 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { Card } from "../../components/ui/Card";
 import { inputClass, primaryButton } from "./AdminLayout";
+import { RoleButton } from "./RoleButton";
 
 export function Users() {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<AccountRow[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const t = setTimeout(() => admin.accounts(q).then(setRows).catch(() => {}), 200);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, attempt]);
 
   return (
     <Card title="Users">
@@ -33,7 +35,7 @@ export function Users() {
       <table className="w-full text-left text-sm [&_th]:py-2 [&_th]:font-medium [&_td]:py-2">
         <thead className="text-text-dim">
           <tr><th>Username</th><th>Name</th><th>Email</th><th>Role</th><th>Status</th>
-            <th>Last sign-in</th></tr>
+            <th>Last sign-in</th><th><span className="sr-only">Actions</span></th></tr>
         </thead>
         <tbody>
           {rows.map((a) => (
@@ -43,6 +45,7 @@ export function Users() {
               <td>{a.full_name}</td><td>{a.email}</td><td>{a.role}</td>
               <td><StatusBadge state={a.status === "active" ? "active" : "suspended"} /></td>
               <td>{day(a.last_login_at)}</td>
+              <td><RoleButton account={a} onChanged={() => setAttempt((n) => n + 1)} /></td>
             </tr>
           ))}
         </tbody>

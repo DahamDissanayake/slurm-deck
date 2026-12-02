@@ -74,6 +74,10 @@ class EditIn(BaseModel):
     full_name: str | None = None
 
 
+class RoleIn(BaseModel):
+    role: str
+
+
 class DeleteIn(BaseModel):
     confirm: str = ""
 
@@ -189,6 +193,36 @@ def edit(account_id: int, body: EditIn, ctx: AdminWrite, db: Db) -> AccountRow:
         changes["full_name"] = target.full_name = body.full_name.strip()
     record(db, actor_id=ctx.account.id, action="account.edit", target=target.username,
            detail=changes)
+    db.commit()
+    return AccountRow.row(target)
+
+
+@router.patch("/accounts/{account_id}/role")
+def change_role(account_id: int, body: RoleIn, ctx: AdminWrite, db: Db,
+                request: Request) -> AccountRow:
+    """Make a user an admin or an admin a user. deck-agent lists the name in (or
+    removes it from) the admins file first; if that fails the row is rolled back."""
+    if ctx.acting_as is not None:
+        raise ApiError(403, "not_allowed", message="Stop viewing as a user first.")
+    if body.role not in ROLES:
+        raise ApiError(422, "bad_input", message="Unknown role.")
+    target = get_account(db, account_id, lock=True)
+    if target.id == ctx.account.id:
+        raise ApiError(409, "self", message="You can't change your own role.")
+    if target.role == body.role:
+        return AccountRow.row(target)
+    if body.role == "user" and target.status == "active":
+        guard_admin_change(db, ctx.account, target)   # the last active admin stays
+    old, target.role = target.role, body.role
+    db.flush()
+    try:
+        agent_call(_agent(request), "admin.set_role",
+                   {"username": target.username, "role": body.role}, ctx.raw_token)
+    except ApiError:
+        db.rollback()
+        raise
+    record(db, actor_id=ctx.account.id, action="account.role", target=target.username,
+           detail={"old": old, "new": body.role})
     db.commit()
     return AccountRow.row(target)
 

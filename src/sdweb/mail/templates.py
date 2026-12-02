@@ -13,6 +13,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from sdweb.config import WebSettings
+from sdweb.mail import layout
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,14 @@ def _escaped(value: Any) -> Any:
     return html.escape(value)
 
 
-def render(kind: str, context: Mapping[str, Any], settings: WebSettings) -> tuple[str, str, str]:
-    """(subject, html, text) for one mail."""
+def _heading(subject: str) -> str:
+    return html.escape(subject)
+
+
+def render(kind: str, context: Mapping[str, Any], settings: WebSettings,
+           contact_email: str | None = None) -> tuple[str, str, str]:
+    """(subject, html, text) for one mail, in the shared layout. The first Button is
+    the primary link; any further ones are listed under it as secondary links."""
     if any("password" in key.lower() for key in context):
         raise ValueError("mail never carries a password; send a set/reset link instead")
     subject_fn, body_fn = _REGISTRY[kind]
@@ -61,15 +68,19 @@ def render(kind: str, context: Mapping[str, Any], settings: WebSettings) -> tupl
     safe = {k: _escaped(v) for k, v in plain.items()}
 
     subject = " ".join(subject_fn(plain).split())   # one line: no header injection
-    text = "\n\n".join(p if isinstance(p, str) else f"{p.label}: {p.url}"
-                       for p in body_fn(plain))
-    parts = [f"<p>{p}</p>" if isinstance(p, str)
-             else f'<p><a href="{p.url}" style="font-weight:600">{p.label}</a></p>'
-             for p in body_fn(safe)]
-    page = ("<!doctype html><html><body style=\"font-family:sans-serif;line-height:1.5\">"
-            + "".join(parts)
-            + f"<p style=\"color:#666\">{html.escape(settings.cluster_name)}</p></body></html>")
-    return subject, page, text + f"\n\n{settings.cluster_name}\n"
+    parts = body_fn(plain)
+    text = "\n\n".join(p if isinstance(p, str) else f"{p.label}: {p.url}" for p in parts)
+    safe_parts = body_fn(safe)
+    paragraphs = [p for p in safe_parts if isinstance(p, str)]
+    buttons = [(b.label, b.url) for b in safe_parts if isinstance(b, Button)]
+    contact = html.escape(contact_email) if contact_email else None
+    page = layout.wrap(cluster=html.escape(settings.cluster_name), heading=_heading(subject),
+                       paragraphs=paragraphs, primary=buttons[0] if buttons else None,
+                       secondary=buttons[1:], contact=contact)
+    footer = f"\n\n{settings.cluster_name}\n"
+    if contact_email:
+        footer += f"Questions? Contact {contact_email}\n"
+    return subject, page, text + footer
 
 
 register("set_password",
@@ -120,3 +131,9 @@ register("application_rejected",
 register("account_created_admin_notice",
          lambda c: f"New account on {c['cluster']}: {c['username']}",
          lambda c: [f"{c['created_by']} created the account {c['username']}."])
+
+register("test",
+         lambda c: f"Test email from {c['cluster']}",
+         lambda c: [f"This is a test email from {c['cluster']}. If you are reading it, "
+                    "outgoing mail works.",
+                    Button("Open the site", c["site"])])

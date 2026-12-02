@@ -1,25 +1,10 @@
-import type { ReactNode } from "react";
-
-import { CheckIcon, ClockIcon, DotIcon, PauseIcon, StopIcon, XIcon } from "../icons";
 import { cx } from "./cx";
 
 type Tone = "running" | "pending" | "ok" | "danger" | "warning" | "neutral";
 
-const TONES: Record<Tone, string> = {
-  running: "bg-accent-soft text-accent",
-  pending: "bg-warning-soft text-warning",
-  ok: "bg-ok-soft text-ok",
-  danger: "bg-danger-soft text-danger",
-  warning: "bg-warning-soft text-warning",
-  neutral: "bg-neutral-soft text-text-dim",
-};
-const ICONS: Record<Tone, ReactNode> = {
-  running: <DotIcon />,
-  pending: <ClockIcon />,
-  ok: <CheckIcon />,
-  danger: <XIcon />,
-  warning: <PauseIcon />,
-  neutral: <StopIcon />,
+const MARKERS: Record<Tone, string> = {
+  running: "bg-accent", pending: "bg-warning", ok: "bg-ok", danger: "bg-danger", warning: "bg-warning",
+  neutral: "bg-text-dim",
 };
 
 // [label, tone] by state, upper-cased. Slurm job states first, then systemd
@@ -43,19 +28,18 @@ export const JOB_STATES = ["PENDING", "REQUEUED", "CONFIGURING", "RUNNING", "COM
   "PREEMPTED", "COMPLETED", "FAILED", "TIMEOUT", "OUT_OF_MEMORY", "NODE_FAIL", "BOOT_FAIL", "DEADLINE", "CANCELLED"];
 export const SERVICE_STATES = ["active", "inactive", "failed", "activating", "deactivating", "reloading"];
 
-/** One badge for every job and service state: icon + plain word, coloured by
- * meaning, never colour alone. Running pulses softly when motion is allowed. */
+/** One badge for every job and service state: a quiet bordered label with a
+ * small solid square in the state colour. The word carries the meaning, so
+ * colour is never the only signal. Running pulses softly when motion is allowed. */
 export function StatusBadge({ state, className }: { state: string; className?: string }) {
   const key = state.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
   const [label, tone] = STATES[key]
     ?? [key ? key.charAt(0) + key.slice(1).toLowerCase().replace(/_/g, " ") : "Unknown", "neutral"];
   return (
-    <span title={state} className={cx("inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5",
-      "text-xs font-medium", TONES[tone], className)}>
-      <span aria-hidden="true" data-pulse={tone === "running" || undefined}
-            className={cx("inline-flex [&>svg]:h-3.5 [&>svg]:w-3.5", tone === "running" && "motion-safe:animate-pulse-soft")}>
-        {ICONS[tone]}
-      </span>
+    <span title={state} className={cx("inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-sm border",
+      "border-border bg-surface px-2 text-xs font-medium text-text", className)}>
+      <span aria-hidden="true" data-marker data-pulse={tone === "running" || undefined}
+            className={cx("inline-block h-2 w-2 shrink-0", MARKERS[tone], tone === "running" && "motion-safe:animate-pulse-soft")} />
       {label}
     </span>
   );

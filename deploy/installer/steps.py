@@ -104,6 +104,7 @@ class Ctx:
     health_timeout: float = 180.0
     health_interval: float = 3.0
     sleep: Callable[[float], None] = time.sleep
+    image: str | None = None   # --image: a prebuilt web image tar, loaded instead of built
 
     @property
     def answers(self) -> dict[str, Any]:
@@ -598,10 +599,39 @@ def run_all(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
         _run_step(ctx, name, step, given)
 
 
+NPM_REGISTRY = "https://registry.npmjs.org/"
+IMAGE = "slurm-deck-web:local"
+
+
+def _load_image(ctx: Ctx) -> None:
+    """Keep the running image as :pre-<stamp>, load the prebuilt one, check it is this commit's."""
+    repo = shlex.quote(str(ctx.repo))
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M")
+    ctx.login.run(f"docker tag {IMAGE} slurm-deck-web:pre-{stamp} 2>/dev/null || true")
+    ctx.login.run(f"docker load -i {shlex.quote(str(ctx.image))}")
+    label = ctx.login.run(
+        f"docker image inspect {IMAGE} --format '{{{{index .Config.Labels \"org.slurmdeck.commit\"}}}}'"
+    ).stdout.strip()
+    head = ctx.login.run(f"git -c safe.directory={repo} -C {repo} rev-parse HEAD").stdout.strip()
+    if not ctx.check and label != head:
+        raise InstallError(f"web_upgrade: the image is built from {label or 'an unknown commit'}, "
+                           f"but the checkout is at {head}; build it for that commit")
+
+
 def web_upgrade(ctx: Ctx) -> None:
-    """Rebuild the web image and bring the stack up (which migrates), then wait for health."""
+    """Build (or load with --image) the web image and bring the stack up (which migrates),
+    then wait for health."""
     compose = f"cd {shlex.quote(str(ctx.repo / 'deploy'))} && docker compose"
-    ctx.login.run(f"{compose} build && {compose} up -d")   # `up` runs the migration first
+    if ctx.image:
+        _load_image(ctx)
+        ctx.login.run(f"{compose} up -d --no-build")
+    else:
+        if ctx.login.run(f"curl -s -o /dev/null -m 10 {NPM_REGISTRY}", check=False).returncode:
+            raise InstallError(
+                "web_upgrade: this node cannot reach the npm registry, so the web image cannot "
+                "be built here. Build it off-cluster with deploy/build-web-image.sh and pass it "
+                "with --image FILE (docs/operations/upgrade.md)")
+        ctx.login.run(f"{compose} build && {compose} up -d")   # `up` runs the migration first
     if not ctx.check:
         deadline = time.monotonic() + ctx.health_timeout
         while True:

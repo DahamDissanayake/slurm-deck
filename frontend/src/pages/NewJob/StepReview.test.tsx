@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { LaunchSpec } from "../../api/newjob";
 import { mockFetch } from "../../test/fetch";
-import { Notify } from "../Notify";
 import { NewJob } from "./index";
 import { StepReview } from "./StepReview";
 
@@ -87,16 +86,5 @@ describe("NewJob", () => {
     expect(await screen.findByLabelText("Arguments")).toHaveValue("--epochs 9");
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByLabelText("Pods")).toHaveTextContent("3");
-  });
-});
-
-describe("Notify", () => {
-  it("shows the current subscription and removes it", async () => {
-    const calls = mockFetch({ "GET /api/notify": { body: { wanted_pods: 2 } },
-                              "DELETE /api/notify": { body: {} } });
-    render(<Notify />);
-    expect(await screen.findByText(/when 2 pods are free/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
   });
 });

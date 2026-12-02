@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockFetch } from "../../test/fetch";
@@ -30,5 +30,31 @@ describe("AppAccess", () => {
     mockFetch({ "GET /api/admin/allowlist": { body: { entries: [] } } });
     render(<AppAccess />);
     expect(await screen.findByText("No allowed domains or emails")).toBeInTheDocument();
+  });
+});
+
+describe("Role change", () => {
+  it("asks first, then promotes and reloads the list", async () => {
+    const calls = mockFetch({
+      "GET /api/admin/accounts": { body: { accounts: [row(1, "amy", "active")] } },
+      "PATCH /api/admin/accounts/1/role": { body: { ...row(1, "amy", "active"), role: "admin" } },
+    });
+    render(<Users />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make admin: amy" }));
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Make admin" }));
+    await vi.waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toBe('{"role":"admin"}'));
+  });
+
+  it("shows the server's refusal in the dialog", async () => {
+    mockFetch({
+      "GET /api/admin/accounts": { body: { accounts: [{ ...row(1, "amy", "active"), role: "admin" }] } },
+      "PATCH /api/admin/accounts/1/role": { status: 409, body: { error: "self", message: "You can't change your own role." } },
+    });
+    render(<Users />);
+    fireEvent.click(await screen.findByRole("button", { name: "Make user: amy" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Make user" }));
+    expect(await screen.findByText("You can't change your own role.")).toBeInTheDocument();
   });
 });

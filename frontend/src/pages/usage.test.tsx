@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { App } from "../app/routes";
 
 import { mockFetch } from "../test/fetch";
 import { UsageAdmin } from "./admin/UsageAdmin";
@@ -25,6 +27,25 @@ describe("Usage", () => {
   });
 });
 
+describe("Usage tabs", () => {
+  it("has no Hardware stats or Cluster status tab", () => {
+    mockFetch({ "GET /api/usage?days=30": { body: { days: 30, pods_total: 8, gpu_hours: 0,
+      cpu_hours: 0, jobs_by_state: {} } } });
+    render(<Usage />);
+    expect(screen.queryByText("Hardware stats")).toBeNull();
+    expect(screen.queryByText("Cluster status")).toBeNull();
+  });
+
+  it.each([["/usage/hardware", "#hardware"], ["/usage/cluster", "#cluster-now"]])(
+    "redirects %s to the dashboard section", async (from, hash) => {
+      mockFetch({});
+      window.history.replaceState({}, "", from);
+      render(<App />);
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      expect(window.location.hash).toBe(hash);
+    });
+});
+
 describe("UsageAdmin", () => {
   it("lists users by GPU-hours, re-sorts by name, and shows disk use of both trees", async () => {
     const totals = (g: number, c: number) => ({ gpu_hours: g, cpu_hours: c,
@@ -32,7 +53,8 @@ describe("UsageAdmin", () => {
     mockFetch({
       "GET /api/admin/usage?days=30": { body: { days: 30, pods_total: 8, total: totals(3.5, 40),
         users: [{ user: "hassan", ...totals(2, 10) }, { user: "amasha", ...totals(1.5, 30) }] } },
-      "GET /api/admin/disk-usage": { body: { total_bytes: 1350, users: [
+      "GET /api/admin/disk-usage": { body: { total_bytes: 1350, measuring: false, error: null,
+        measured_at: new Date(Date.now() - 3 * 60000).toISOString(), users: [
         { user: "amasha", bytes: 2048, users_bytes: 1024, jobs_bytes: 1024 }] } },
     });
     render(<UsageAdmin />);
@@ -43,5 +65,38 @@ describe("UsageAdmin", () => {
     fireEvent.click(screen.getByRole("button", { name: /^User/ }));
     expect(names()).toEqual(["amasha", "hassan"]);
     expect(await screen.findByText("2.0 KB")).toBeInTheDocument();
+    expect(screen.getByText("measured 3 min ago")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+  });
+
+  const usageReplies = {
+    "GET /api/admin/usage?days=30": { body: { days: 30, pods_total: 8, users: [],
+      total: { gpu_hours: 0, cpu_hours: 0, jobs_by_state: {} } } },
+  };
+
+  it("shows Measuring while the agent measures and polls every 5 seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const calls = mockFetch({ ...usageReplies,
+        "GET /api/admin/disk-usage": { body: { total_bytes: 0, users: [], measuring: true,
+                                               error: null, measured_at: null } } });
+      render(<UsageAdmin />);
+      expect(await screen.findByText("Measuring disk use…")).toBeInTheDocument();
+      const n = () => calls.filter((c) => c.path === "/api/admin/disk-usage").length;
+      expect(n()).toBe(1);
+      await vi.advanceTimersByTimeAsync(5100);
+      expect(n()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the agent's error with Retry, which asks for a new run", async () => {
+    const calls = mockFetch({ ...usageReplies,
+      "GET /api/admin/disk-usage": { body: { total_bytes: 0, users: [], measuring: false,
+                                             error: "Couldn't measure disk use.", measured_at: null } } });
+    render(<UsageAdmin />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.path === "/api/admin/disk-usage?refresh=true")).toBe(true));
   });
 });

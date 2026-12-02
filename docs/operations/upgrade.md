@@ -42,6 +42,37 @@ systemctl is-active deck-agent
 
 The `commit=` line must match `git rev-parse HEAD`.
 
+## When the cluster can't reach npm
+
+The web image build downloads npm packages. If the login node cannot reach
+`registry.npmjs.org`, `--upgrade` stops before building and asks for a prebuilt image.
+Build it on a machine with internet and Docker, from a clone of the repo:
+
+```bash
+# UID and GID of the web account, from the node's deploy/.env (SD_WEB_UID, SD_WEB_GID)
+ssh LOGIN 'grep SD_WEB_ /path/to/slurm-deck/deploy/.env'
+deploy/build-web-image.sh <release-commit> <uid> <gid> web.tar   # prints the sha256
+scp web.tar LOGIN:/path/web.tar
+```
+
+The commit must be the one checked out on the login node. On the login node:
+
+```bash
+./install.sh --check --upgrade --image /path/web.tar --answers answers.json
+./install.sh --upgrade --image /path/web.tar --answers answers.json
+```
+
+The upgrade keeps the running image as `slurm-deck-web:pre-<stamp>`, loads the tar, refuses
+it if its `org.slurmdeck.commit` label differs from `git rev-parse HEAD`, then starts the
+stack with `--no-build`.
+
+To roll back the image:
+
+```bash
+docker tag slurm-deck-web:pre-<stamp> slurm-deck-web:local
+cd deploy && docker compose up -d --no-build
+```
+
 ## Rollback
 
 Read the previous commit from the `deployed` file (or the git log), check it out and run

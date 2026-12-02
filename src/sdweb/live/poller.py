@@ -24,6 +24,7 @@ from sdweb.models import Job, Setting
 log = logging.getLogger("sdweb.live")
 
 CACHE_S = 2.0
+NODE_CACHE_S = 1.5   # under the 2 s push so every tick sees a fresh read
 
 
 class Poller:
@@ -33,10 +34,10 @@ class Poller:
         self._lock = threading.Lock()
         self._cache: dict[Any, tuple[float, Any]] = {}
 
-    def _cached(self, key: Any, fetch: Callable[[], Any]) -> Any:
+    def _cached(self, key: Any, fetch: Callable[[], Any], ttl: float = CACHE_S) -> Any:
         with self._lock:   # one fetch per key per window, even with many sockets
             hit = self._cache.get(key)
-            if hit is not None and self.monotonic() - hit[0] < CACHE_S:
+            if hit is not None and self.monotonic() - hit[0] < ttl:
                 return hit[1]
             value = fetch()
             self._cache[key] = (self.monotonic(), value)
@@ -56,6 +57,19 @@ class Poller:
             return dict(self._cached("cluster", fetch))
         except AgentCallError as e:
             log.warning("live cluster fetch failed: %s", e.message)
+            return None
+
+    def node(self, session: str) -> dict[str, Any] | None:
+        """The fast message: only the node's live stats, read from the stats
+        file (no Slurm command), shared by every socket within the window."""
+        def fetch() -> dict[str, Any]:
+            got = self.agent.call("cluster.live_stats", {}, session=session)
+            fields = got.get("fields") or {"live_stats": False}
+            return {"type": "node", "node": {**fields, "stats_age_s": got.get("stats_age_s")}}
+        try:
+            return dict(self._cached("node", fetch, NODE_CACHE_S))
+        except AgentCallError as e:
+            log.warning("live node fetch failed: %s", e.message)
             return None
 
     def jobs(self, account_id: int, session: str) -> list[dict[str, Any]]:
