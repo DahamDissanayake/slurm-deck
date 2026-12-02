@@ -44,7 +44,7 @@ export function FileToolbar({ writable, view, onView, filter, onFilter, sort, on
           <Button variant="secondary" size="sm" pill icon={<PlusIcon />} onClick={onNewFolder}>New folder</Button>
         </>
       ) : (
-        <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-neutral-soft px-3 text-sm text-text-dim">
+        <span className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-border bg-surface px-3 text-sm text-text">
           <LockIcon className="h-3.5 w-3.5" />Read-only
         </span>
       )}

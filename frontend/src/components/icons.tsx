@@ -145,3 +145,6 @@ export function fileIcon(name: string, isDir = false): (p: Props) => JSX.Element
   if (isDir) return FolderIcon;
   return EXT.find(([re]) => re.test(name))?.[1] ?? FileIcon;
 }
+export const PodIcon = (p: Props) => (
+  <Icon {...p}><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></Icon>
+);
