@@ -140,7 +140,13 @@ describe("top bar", () => {
 
   it("shows cluster health as a chip", async () => {
     const view = await shell();
-    expect(screen.getByTestId("cluster-chip")).toHaveTextContent("5 of 8 pods free");
+    expect(screen.getByTestId("cluster-chip")).toHaveTextContent("5 / 8 pods free");
+    expect(screen.getByTestId("cluster-chip").outerHTML).not.toMatch(/-soft/);
+    expect(screen.getByTestId("cluster-chip").className).not.toContain("warning");
+    live.value = { ...live.value, cluster: cluster({ pods_used: 8 }) };
+    view.rerender(<AppShell>body</AppShell>);
+    expect(screen.getByTestId("cluster-chip")).toHaveTextContent("0 / 8 pods free");
+    expect(screen.getByTestId("cluster-chip").outerHTML).toContain("warning");
     live.value = { ...live.value, cluster: cluster({ maintenance: "Disk swap" }) };
     view.rerender(<AppShell>body</AppShell>);
     expect(screen.getByTestId("cluster-chip")).toHaveTextContent("Maintenance");

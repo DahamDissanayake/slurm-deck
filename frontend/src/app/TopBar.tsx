@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 
 import type { Live } from "../api/live";
-import { ChevronRightIcon, DotIcon, MenuIcon } from "../components/icons";
+import { ChevronRightIcon, MenuIcon, PodIcon } from "../components/icons";
 import { cx, focusRing } from "../components/ui/cx";
 import { IconButton } from "../components/ui/IconButton";
 import { Link } from "./navigation";
@@ -41,17 +41,16 @@ export function crumbsFor(pathname: string): { title: string; crumbs: Crumb[] } 
 /** Pods free, maintenance or offline, in a compact chip. Never colour alone. */
 function ClusterChip({ live }: { live: Live }) {
   const { connected, cluster } = live;
-  const [text, tone, title] = !connected ? ["Offline", "bg-neutral-soft text-text-dim", "Not connected to the cluster"]
-    : !cluster ? ["Connecting…", "bg-neutral-soft text-text-dim", "Connecting to the cluster"]
-      : cluster.maintenance ? ["Maintenance", "bg-warning-soft text-warning", cluster.maintenance]
-        : [`${cluster.pods_total - cluster.pods_used} of ${cluster.pods_total} pods free`,
-          cluster.pods_used < cluster.pods_total ? "bg-ok-soft text-ok" : "bg-warning-soft text-warning",
-          "Cluster pods free now"];
+  const free = cluster ? cluster.pods_total - cluster.pods_used : 0;
+  const [text, warn, title] = !connected ? ["Offline", false, "Not connected to the cluster"]
+    : !cluster ? ["Connecting…", false, "Connecting to the cluster"]
+      : cluster.maintenance ? ["Maintenance", true, cluster.maintenance]
+        : [`${free} / ${cluster.pods_total} pods free`, free === 0, "Cluster pods free now"];
   return (
     <Link href="/" data-testid="cluster-chip" title={title}
-          className={cx("hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-medium sm:inline-flex",
-            focusRing, tone)}>
-      <DotIcon className="h-3.5 w-3.5" />
+          className={cx("hidden h-8 items-center gap-1.5 whitespace-nowrap rounded-sm border bg-surface px-2.5 text-sm",
+            "font-medium text-text sm:inline-flex", warn ? "border-warning" : "border-border", focusRing)}>
+      <PodIcon className={cx("h-4 w-4", warn ? "text-warning" : "text-text-dim")} />
       {text}
     </Link>
   );

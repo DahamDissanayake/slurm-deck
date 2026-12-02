@@ -4,12 +4,23 @@ import { describe, expect, it } from "vitest";
 import { JOB_STATES, SERVICE_STATES, StatusBadge } from "./StatusBadge";
 
 describe("StatusBadge", () => {
-  it.each([...JOB_STATES, ...SERVICE_STATES])("renders an icon and a text label for %s", (state) => {
+  it.each([...JOB_STATES, ...SERVICE_STATES])("renders a marker and a text label for %s", (state) => {
     const { container } = render(<StatusBadge state={state} />);
     const badge = container.firstElementChild as HTMLElement;
-    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(badge.querySelector("[data-marker]")).not.toBeNull();
     expect(badge.textContent?.trim()).not.toBe("");
+    expect(badge.outerHTML).not.toMatch(/-soft/);
+    expect(badge.className).toContain("border-border");
+    expect(badge.className).toContain("bg-surface");
+    expect(badge.className).toContain("text-text");
   });
+
+  it.each([["RUNNING", "bg-accent"], ["PENDING", "bg-warning"], ["COMPLETED", "bg-ok"],
+    ["FAILED", "bg-danger"], ["SUSPENDED", "bg-warning"], ["CANCELLED", "bg-text-dim"]])(
+    "colours the %s marker with %s", (state, cls) => {
+      const { container } = render(<StatusBadge state={state} />);
+      expect(container.querySelector("[data-marker]")?.className.split(/\s+/)).toContain(cls);
+    });
 
   it("covers every Slurm job state and systemd service state", () => {
     for (const s of ["PENDING", "RUNNING", "COMPLETED", "FAILED", "TIMEOUT", "CANCELLED",
