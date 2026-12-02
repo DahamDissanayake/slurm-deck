@@ -2,14 +2,14 @@
 # root (deploy/compose.yaml does): docker build -f deploy/web.Dockerfile .
 # The same image runs web, worker and migrate.
 
-FROM node:20 AS frontend
+FROM node:20.20.2-bookworm-slim AS frontend
 WORKDIR /build
 COPY frontend/package.json ./
 RUN npm install --no-audit --no-fund --loglevel=error
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim
+FROM python:3.12.16-slim-bookworm
 ARG SD_WEB_UID
 ARG SD_WEB_GID
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -20,9 +20,11 @@ COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 # Prebuilt env specs, read when an admin installs one (SD_ENV_SPEC_DIR).
 COPY deploy/cluster/envs ./cluster/envs
+# Exact versions of every dependency (header of the file says how to regenerate).
+COPY deploy/constraints-web.txt ./deploy/constraints-web.txt
 # Installs the dependencies; PYTHONPATH then runs the code (with its data files,
 # such as the migrations) straight from /app/src.
-RUN pip install --no-cache-dir ".[web]"
+RUN pip install --no-cache-dir -c deploy/constraints-web.txt ".[web]"
 COPY --from=frontend /build/dist /app/static
 USER ${SD_WEB_UID}:${SD_WEB_GID}
 EXPOSE 8000
