@@ -52,6 +52,13 @@ class AgentClient:
             raise _error(r)
         return r.json()["data"]
 
+    def ping(self) -> bool:
+        """deck-agent's session-free, unaudited liveness check."""
+        try:
+            return bool(self.call("ping", {}).get("ok") is True)
+        except AgentCallError:
+            return False
+
     def stream(self, verb: str, payload: dict[str, Any] | None = None, *,
                session: str | None = None) -> Iterator[bytes]:
         """A streaming verb's body, piece by piece."""

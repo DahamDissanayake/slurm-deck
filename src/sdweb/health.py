@@ -14,8 +14,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from sdweb.agent import AgentCallError
-
 router = APIRouter()
 
 TIMEOUT = 2.0   # seconds, for each check
@@ -28,13 +26,8 @@ def _db_ok(request: Request) -> bool:
 
 
 def _agent_ok(request: Request) -> bool:
-    """Any answer from deck-agent counts as up, so no session is needed: an
-    unauthenticated verb call comes back 401, which proves it is listening."""
-    try:
-        request.app.state.agent.call("cluster.status", {})
-    except AgentCallError as e:
-        return e.code != "agent_unavailable" and e.status < 500
-    return True
+    """deck-agent's ping verb: no session, and it writes no audit line."""
+    return bool(request.app.state.agent.ping())
 
 
 def _check(fn: Any, request: Request) -> bool:

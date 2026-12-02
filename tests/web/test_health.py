@@ -5,7 +5,6 @@ from contextlib import contextmanager
 import pytest
 from fastapi.testclient import TestClient
 
-from sdweb.agent import AgentCallError
 from sdweb.app import create_app
 from sdweb.config import load_settings
 
@@ -24,13 +23,11 @@ class _Agent:
     def __init__(self, mode: str) -> None:
         self.mode, self.calls = mode, []
 
-    def call(self, verb, payload=None, *, session=None):
-        self.calls.append((verb, session))
-        if self.mode == "down":
-            raise AgentCallError("agent_unavailable", "secret socket detail", 503)
-        if self.mode == "no_session":   # reachable: it answered, just not for us
-            raise AgentCallError("no_session", "Sign in again.", 401)
-        return {}
+    def ping(self):
+        self.calls.append("ping")
+        if self.mode == "raises":
+            raise RuntimeError("secret socket detail")
+        return self.mode == "ok"
 
 
 def _client(db_ok: bool, agent_mode: str) -> TestClient:
@@ -46,7 +43,7 @@ def _client(db_ok: bool, agent_mode: str) -> TestClient:
 
 
 def test_health_reports_db_and_agent():
-    r = _client(True, "no_session").get("/api/health")
+    r = _client(True, "ok").get("/api/health")
     assert r.status_code == 200
     assert r.json() == {"ok": True, "db": True, "agent": True}
 
@@ -57,8 +54,13 @@ def test_health_503_when_db_is_down():
     assert r.json() == {"ok": False, "db": False, "agent": True}
 
 
-def test_health_503_when_agent_is_down():
+def test_health_503_when_ping_is_false():
     r = _client(True, "down").get("/api/health")
+    assert r.status_code == 503 and r.json() == {"ok": False, "db": True, "agent": False}
+
+
+def test_health_503_when_agent_is_down():
+    r = _client(True, "raises").get("/api/health")
     assert r.status_code == 503
     assert r.json() == {"ok": False, "db": True, "agent": False}
     assert "secret" not in r.text
