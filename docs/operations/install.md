@@ -11,7 +11,9 @@ Run the installer as the admin account (slurmadmin) from the checkout in
 Progress is kept in `/etc/slurm-deck-web/install-state.json` (root 0600), so after a
 failure the same command resumes at the step that failed. The `accounts_login` and
 `secrets` steps run on every run, so a newer installer rewrites the config files of an
-existing install from the saved answers.
+existing install from the saved answers. The `log_limits` step also runs every time: it caps the systemd
+journal at 500 MB (a journald drop-in) and the web stack's container logs at 3 x 10 MB each,
+and `web_stack` prunes the Docker build cache.
 
 To bring an installed node to a newer commit, use `./install.sh --upgrade` instead; a
 plain rerun skips the steps already done and so never reinstalls the code. See

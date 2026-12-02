@@ -68,7 +68,7 @@ def test_resume_skips_done_steps(ctx):
     ctx.gpu.fail_on = "sudoers"
     with pytest.raises(steps.InstallError):
         steps.run_all(ctx)
-    assert ctx.state.data["done"] == ["preflight", "site_values", "accounts_login"]
+    assert ctx.state.data["done"] == ["preflight", "log_limits", "site_values", "accounts_login"]
     first = [c for c in ctx.gpu.cmds if "useradd" in c]
     ctx.gpu.fail_on, ctx.login.cmds = None, []
     steps.run_all(ctx)
@@ -405,3 +405,32 @@ def test_jupyter_env_fails_clearly_without_mamba_or_conda(ctx):
 def test_jupyter_env_comes_on_the_gpu_host_before_network():
     names = [n for n, _ in steps.STEPS]
     assert names.index("gpuhost_bootstrap") < names.index("jupyter_env") < names.index("network")
+
+
+JOURNAL_CONF = "/etc/systemd/journald.conf.d/slurm-deck.conf"
+
+
+def test_log_limits_write_the_journal_cap_and_restart_journald_on_change(ctx):
+    steps.log_limits(ctx)
+    assert any(c.startswith("install -d") and "journald.conf.d" in c for c in ctx.login.cmds)
+    assert "[Journal]\nSystemMaxUse=500M\n" in ctx.login.inputs
+    assert any(JOURNAL_CONF in c and "journald.conf.d" in c for c in ctx.login.cmds)
+    assert any("systemctl restart systemd-journald" in c for c in ctx.login.cmds)
+
+
+def test_log_limits_leave_journald_alone_when_the_file_is_current(ctx, monkeypatch):
+    monkeypatch.setitem(REPLIES, r"^cat /etc/systemd/journald", "[Journal]\nSystemMaxUse=500M\n")
+    steps.log_limits(ctx)
+    assert not any("restart systemd-journald" in c for c in ctx.login.cmds)
+    assert "[Journal]\nSystemMaxUse=500M\n" not in ctx.login.inputs
+
+
+def test_log_limits_run_every_time_and_early():
+    names = [n for n, _ in steps.STEPS]
+    assert "log_limits" in steps.ALWAYS
+    assert names.index("preflight") < names.index("log_limits") < names.index("agent")
+
+
+def test_web_stack_prunes_the_build_cache(ctx):
+    steps.web_stack(ctx)
+    assert "docker builder prune -f" in ctx.login.cmds
