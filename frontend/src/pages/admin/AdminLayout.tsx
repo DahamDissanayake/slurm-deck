@@ -2,6 +2,7 @@ import { Link, match, useLocation } from "../../app/navigation";
 import { full, input, primary, small } from "../../components/controls";
 import { AppAccess } from "./AppAccess";
 import { Cluster } from "./Cluster";
+import { Emails } from "./Emails";
 import { JobsAdmin } from "./JobsAdmin";
 import { Monitoring } from "./Monitoring";
 import { NewUser } from "./NewUser";
@@ -15,7 +16,7 @@ import { Users } from "./Users";
 const TABS = [["/admin/requests", "Requests"], ["/admin/users", "Users"],
               ["/admin/access", "Application access"], ["/admin/usage", "Usage"],
               ["/admin/jobs", "Jobs"], ["/admin/cluster", "Cluster"],
-              ["/admin/shared", "Shared assets"], ["/admin/settings", "Settings"],
+              ["/admin/shared", "Shared assets"], ["/admin/emails", "Emails"], ["/admin/settings", "Settings"],
               ["/admin/monitoring", "Monitoring"]] as const;
 
 function Page({ path }: { path: string }) {
@@ -28,6 +29,7 @@ function Page({ path }: { path: string }) {
   if (match("/admin/jobs", path)) return <JobsAdmin />;
   if (match("/admin/cluster", path)) return <Cluster />;
   if (match("/admin/shared", path)) return <SharedAssets />;
+  if (match("/admin/emails", path)) return <Emails />;
   if (match("/admin/settings", path)) return <Settings />;
   if (match("/admin/monitoring", path)) return <Monitoring />;
   return <Requests />;

@@ -120,3 +120,9 @@ register("application_rejected",
 register("account_created_admin_notice",
          lambda c: f"New account on {c['cluster']}: {c['username']}",
          lambda c: [f"{c['created_by']} created the account {c['username']}."])
+
+register("test",
+         lambda c: f"Test email from {c['cluster']}",
+         lambda c: [f"This is a test email from {c['cluster']}. If you are reading it, "
+                    "outgoing mail works.",
+                    Button("Open the site", c["site"])])

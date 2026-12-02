@@ -10,11 +10,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 
 from sdweb.accounts.service import agent_call
-from sdweb.admin import monitoring_routes, settings_routes
+from sdweb.admin import mail_routes, monitoring_routes, settings_routes
 from sdweb.deps import SessionCtx, require_admin, require_csrf
 
 router = APIRouter(prefix="/api/admin")
 router.include_router(settings_routes.router)
+router.include_router(mail_routes.router)
 router.include_router(monitoring_routes.router)
 
 

@@ -12,6 +12,7 @@ from sdweb.audit import record
 from sdweb.deps import ApiError, Db, Now, SessionCtx, require_admin, require_csrf
 from sdweb.jobs.service import setting
 from sdweb.models import Setting
+from sdweb.security import normalize_email, valid_email
 
 router = APIRouter()
 
@@ -25,7 +26,8 @@ AdminWrite = Annotated[SessionCtx, Depends(_admin_csrf)]
 TIME = re.compile(r"(\d{1,3}):([0-5]\d):([0-5]\d)")
 
 # key: (default, kind, low, high). kind: "flag", "whole" (low..high), "text" (up to
-# high characters), "time" (HH:MM:SS up to the partition's longest job).
+# high characters), "email" (one address, or empty), "time" (HH:MM:SS up to the
+# partition's longest job).
 SETTINGS: dict[str, tuple[Any, str, int, int]] = {
     "default_time_limit": ("08:00:00", "time", 60, 0),
     "extension_cap_hours": (24, "whole", 1, 0),   # high: the partition's longest job, in hours
@@ -35,6 +37,7 @@ SETTINGS: dict[str, tuple[Any, str, int, int]] = {
     "terminal_jobs_enabled": (True, "flag", 0, 0),
     "disk_alert_percent": (90, "whole", 50, 99),
     "cluster_location": (None, "text", 0, 100),
+    "contact_email": (None, "email", 0, 254),   # shown in every mail's footer
 }
 
 
@@ -50,6 +53,13 @@ def _clean(key: str, v: Any, pmax: int | None) -> Any:
         if not isinstance(v, str | None) or len(v or "") > high:
             raise ValueError(f"Use at most {high} characters.")
         return (v or "").strip() or None
+    if kind == "email":
+        if not isinstance(v, str | None):
+            raise ValueError("Enter one email address.")
+        address = normalize_email(v or "")
+        if address and not valid_email(address):
+            raise ValueError("Enter one valid email address.")
+        return address or None
     if kind == "time":
         m = TIME.fullmatch(v) if isinstance(v, str) else None
         secs = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) if m else 0
