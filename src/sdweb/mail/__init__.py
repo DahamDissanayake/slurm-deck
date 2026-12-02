@@ -24,12 +24,19 @@ def mail_enabled(db: Session) -> bool:
     return value is not False
 
 
+def contact_email(db: Session) -> str | None:
+    """The admin's contact address for every mail's footer (setting contact_email)."""
+    value = db.scalar(select(Setting.value).where(Setting.key == "contact_email"))
+    return value if isinstance(value, str) and value else None
+
+
 def enqueue(db: Session, *, to: str, kind: str, context: dict[str, Any],
             settings: WebSettings | None = None, now: datetime | None = None) -> int:
     """Render and queue one mail; returns the outbox id. With mail turned off
     the row is kept as a record, marked so it is never sent."""
     settings = settings or load_settings(os.environ)
-    subject, html, text = templates.render(kind, context, settings)
+    subject, html, text = templates.render(kind, context, settings,
+                                            contact_email=contact_email(db))
     now = now or datetime.now(UTC)
     row = OutboxMessage(to_addr=to, subject=subject, html=html, text=text, kind=kind,
                         created_at=now, next_attempt_at=now,

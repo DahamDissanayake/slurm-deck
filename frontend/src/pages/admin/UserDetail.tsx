@@ -8,6 +8,7 @@ import { Skeleton } from "../../components/ui/Skeleton";
 import { Alert, Field } from "../PublicPage";
 import { smallDanger } from "../../components/controls";
 import { smallButton } from "./AdminLayout";
+import { RoleButton } from "./RoleButton";
 
 /** One account: its details and the admin actions on it. */
 export function UserDetail({ id }: { id: number }) {
@@ -58,6 +59,7 @@ export function UserDetail({ id }: { id: number }) {
           <button type="button" className={smallButton}
                   onClick={() => admin.viewAs(a.id).then(() => navigate("/"))}>View as user</button>
         )}
+        <RoleButton account={a} onChanged={load} />
         <button type="button" className={`${smallDanger}`}
                 onClick={() => setDeleting(true)}>Delete…</button>
       </div>

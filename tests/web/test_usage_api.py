@@ -36,3 +36,10 @@ def test_cluster_usage_and_disk_usage_are_admin_only(usage):
         assert user.get(path).status_code == 403
         assert admin.get(path).status_code == 200
     assert [c[0] for c in agent.calls] == ["usage.cluster", "admin.disk_usage"]
+
+
+def test_disk_usage_passes_refresh_to_the_agent(usage):
+    agent, _, admin = usage
+    admin.get("/api/admin/disk-usage")
+    admin.get("/api/admin/disk-usage?refresh=true")
+    assert [c[1] for c in agent.calls] == [{"refresh": False}, {"refresh": True}]

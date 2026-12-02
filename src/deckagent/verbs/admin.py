@@ -10,6 +10,7 @@ import os
 import posixpath
 import re
 import subprocess
+import threading
 from typing import Any
 
 from deckagent.audit import audit
@@ -19,6 +20,7 @@ from deckagent.protocol import AgentError, RequestContext
 from deckagent.runas import run_as
 from deckagent.slurmcmd import run_slurm
 from deckagent.verbs import cluster, verb
+from sdcore.names import RESERVED, valid_username
 from sdcore.pods import fits_new_pod_count
 from sdcore.slurmparse import _tres_value, parse_slurm_duration
 
@@ -331,3 +333,78 @@ def service_status(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, An
         gpu_error = e.message
     return {"login": {u: _unit(u) for u in LOGIN_UNITS}, "gpu": gpu, "gpu_error": gpu_error,
             "last_backup_at": cluster.last_backup_at(ctx.config)}
+
+
+# --- Admin role -------------------------------------------------------------------
+
+_admins_lock = threading.Lock()
+
+
+def _admins_file(ctx: RequestContext) -> str:   # a seam for tests
+    return ctx.config.admins_file
+
+
+def _write_admins(path: str, lines: list[str]) -> None:
+    """Replace the admins file atomically (temp file, then rename), root 0644: the
+    reader (deckagent.sessions.read_admins) rejects any other owner or mode."""
+    tmp = f"{path}.tmp.{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        os.write(fd, ("\n".join(lines) + "\n").encode())
+        os.fchmod(fd, 0o644)
+        if os.geteuid() == 0:
+            os.fchown(fd, 0, 0)
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)
+        os.unlink(tmp)
+        raise
+    os.close(fd)
+    try:
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+@verb("admin.set_role", allow=ADMIN)
+def set_role(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """List or unlist a username in the admins file, which is what makes deck-agent
+    treat a web admin as an admin. The Linux admin group is left alone: a member
+    of it can't run work through the web (identity_for_user)."""
+    _admin(ctx)
+    name, role = payload.get("username"), payload.get("role")
+    if not isinstance(name, str) or not valid_username(name) or name in RESERVED:
+        raise _bad("bad_username", "That username isn't allowed.")
+    if role not in ("user", "admin"):
+        raise _bad("bad_role", "The role must be user or admin.")
+    if name == ctx.caller.username:
+        raise AgentError("not_allowed", "You can't change your own role.", 403)
+    path = _admins_file(ctx)
+    with _admins_lock:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+        listed = any(line.strip() == name for line in lines)
+        if role == "admin" and not listed:
+            lines.append(name)
+        elif role == "user" and listed:
+            lines = [line for line in lines if line.strip() != name]
+        else:
+            return {"username": name, "role": role, "changed": False}
+        try:
+            _write_admins(path, lines)
+        except OSError as e:
+            _audit_failed(ctx, name, role, str(e))
+            raise AgentError("admins_file_failed", "The admins file couldn't be updated.",
+                             502) from None
+    _audit(ctx, "admin.set_role", name, {"role": role})
+    return {"username": name, "role": role, "changed": True}
+
+
+def _audit_failed(ctx: RequestContext, name: str, role: str, error: str) -> None:
+    audit(ctx.config, actor=ctx.caller.username, acting_admin=ctx.caller.acting_admin,
+          verb="admin.set_role", target=name, detail={"role": role, "error": error},
+          result="failed")
