@@ -48,6 +48,7 @@ class NodeStats:
     cpu_load5: float = 0.0
     mem_used_mb: int = 0
     live_stats: bool = False   # True when the fields above came from fresh stats
+    stats_age_s: float | None = None   # seconds since the stats file was written
 
 
 @dataclass
@@ -263,19 +264,24 @@ def merge_gpu_stats(stats: NodeStats, gpu_json: dict[str, Any] | None, now: floa
     unchanged, with live_stats False. Pass mtime=None for data read directly
     rather than from the file.
     """
-    if not gpu_json:
-        return replace(stats)
-    if mtime is not None and now - mtime > max_age_s:
-        return replace(stats)
-    return replace(
-        stats,
-        gpu_util=_as_int(gpu_json.get("gpu_util")),
-        gpu_mem_used_mb=_as_int(gpu_json.get("gpu_mem_used_mb")),
-        gpu_mem_total_mb=_as_int(gpu_json.get("gpu_mem_total_mb")),
-        gpu_temp=_as_int(gpu_json.get("gpu_temp")),
-        gpu_power_w=_as_float(gpu_json.get("gpu_power_w")),
-        cpu_util=_as_int(gpu_json.get("cpu_util")),
-        cpu_load5=_as_float(gpu_json.get("cpu_load5")),
-        mem_used_mb=_as_int(gpu_json.get("mem_used_mb")),
-        live_stats=True,
-    )
+    fields = live_fields(gpu_json, now, max_age_s, mtime)
+    return replace(stats) if fields is None else replace(stats, **fields)
+
+
+def live_fields(gpu_json: dict[str, Any] | None, now: float, max_age_s: int = 10,
+                mtime: float | None = None) -> dict[str, Any] | None:
+    """The live utilisation fields of NodeStats from the GPU stats file, or
+    None when there is no file or it is older than max_age_s."""
+    if not gpu_json or (mtime is not None and now - mtime > max_age_s):
+        return None
+    return {
+        "gpu_util": _as_int(gpu_json.get("gpu_util")),
+        "gpu_mem_used_mb": _as_int(gpu_json.get("gpu_mem_used_mb")),
+        "gpu_mem_total_mb": _as_int(gpu_json.get("gpu_mem_total_mb")),
+        "gpu_temp": _as_int(gpu_json.get("gpu_temp")),
+        "gpu_power_w": _as_float(gpu_json.get("gpu_power_w")),
+        "cpu_util": _as_int(gpu_json.get("cpu_util")),
+        "cpu_load5": _as_float(gpu_json.get("cpu_load5")),
+        "mem_used_mb": _as_int(gpu_json.get("mem_used_mb")),
+        "live_stats": True,
+    }

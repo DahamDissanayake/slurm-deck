@@ -49,7 +49,7 @@ export function App() {
   if (pathname === "/services") return <AppShell><Services /></AppShell>;
   if (pathname === "/usage") return <AppShell><Usage /></AppShell>;
   if (pathname === "/usage/hardware") return <Redirect to="/#hardware" />;
-  if (pathname === "/usage/cluster") return <Redirect to="/#cluster" />;
+  if (pathname === "/usage/cluster") return <Redirect to="/#cluster-now" />;
   const terminal = match("/sessions/terminal/:jobId", pathname);
   if (terminal) return <Terminal jobId={terminal.jobId} />;
   if (pathname === "/envs") return <AppShell><Environments /></AppShell>;

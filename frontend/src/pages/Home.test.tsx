@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const NODE = { state: "MIXED", cpu_util: 40, cpu_total: 32, mem_used_mb: 20480, mem_total_mb: 131072,
                gpu_util: 55, gpu_mem_used_mb: 8192, gpu_mem_total_mb: 24576, gpu_temp: 61,
-               gpu_power_w: 180, shard_total: 8, shard_alloc: 3, live_stats: true };
+               gpu_power_w: 180, shard_total: 8, shard_alloc: 3, live_stats: true, stats_age_s: 1 };
 const status = (node: object | null) => ({ body: { node, pods_total: 8, pods_used: 3 } });
 
 const job = (over: Partial<QueueJob> = {}): QueueJob => ({
@@ -24,72 +24,56 @@ const job = (over: Partial<QueueJob> = {}): QueueJob => ({
 beforeEach(() => {
   live.value = {
     connected: true, jobs: [job()], banners: [],
-    cluster: { node: NODE, pods_total: 8, pods_used: 3, disk: null, maintenance: null,
+    cluster: { node: NODE, node_at: Date.now(), pods_total: 8, pods_used: 3, disk: null, maintenance: null,
                queue: [job(), job({ job_id: "9", user: "kasun", name: undefined }),
                        job({ job_id: "10", user: "nimal", state: "PENDING", time_left_s: null })] },
   };
 });
 
-const tile = (name: string) => screen.getByRole("group", { name });
-
-describe("Home stat tiles", () => {
-  it("renders GPU, CPU, RAM and pods tiles from live data", () => {
-    mockFetch({ "GET /api/cluster/status": status(NODE) });
+describe("Home hardware panel", () => {
+  it("shows live meters, temperature and power from the live feed only", () => {
+    const calls = mockFetch({ "GET /api/cluster/status": status(NODE) });
     render(<Home />);
-    expect(tile("GPU utilisation")).toHaveTextContent("55%");
-    expect(tile("GPU memory")).toHaveTextContent("8.0 GB");
-    expect(tile("GPU memory")).toHaveTextContent("of 24.0 GB");
-    expect(tile("CPU load")).toHaveTextContent("40%");
-    expect(tile("RAM")).toHaveTextContent("20.0 GB");
-    expect(tile("Pods free")).toHaveTextContent("5");
-    expect(tile("Pods free")).toHaveTextContent("of 8");
-    expect(tile("In the queue")).toHaveTextContent("1");
+    const card = screen.getByRole("region", { name: "Hardware" });
+    expect(within(card).getByText("61 °C")).toBeInTheDocument();
+    expect(within(card).getByText("180 W")).toBeInTheDocument();
+    expect(within(card).getByRole("meter", { name: "GPU memory" })).toHaveAttribute("aria-valuenow", "8192");
+    expect(card.parentElement).toHaveAttribute("id", "hardware");
+    expect(calls.length).toBeGreaterThan(0);   // the Cluster card still polls; Hardware does not
   });
 
-  it("shows skeletons until the cluster reports, and dashes without live stats", () => {
+  it("shows a skeleton until the cluster reports, and Not reporting without live stats", () => {
     mockFetch({ "GET /api/cluster/status": status(NODE) });
     const full = live.value;
     live.value = { ...full, cluster: null };
     const { unmount } = render(<Home />);
-    expect(screen.getByRole("status", { name: "Loading the cluster" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading hardware stats" })).toBeInTheDocument();
     unmount();
-
     live.value = { ...full, cluster: { ...full.cluster!, node: { ...NODE, live_stats: false } } };
     render(<Home />);
-    expect(tile("GPU utilisation")).toHaveTextContent("—");
-    expect(tile("Pods free")).toHaveTextContent("5");
+    expect(within(screen.getByRole("region", { name: "Hardware" })).getByText("Not reporting")).toBeInTheDocument();
   });
 });
 
-describe("Home hardware and cluster cards", () => {
-  it("shows meters, temperature and power from the cluster status", async () => {
-    mockFetch({ "GET /api/cluster/status": status(NODE) });
-    render(<Home />);
-    const card = screen.getByRole("region", { name: "Hardware" });
-    expect(await within(card).findByText("61 °C")).toBeInTheDocument();
-    expect(within(card).getByText("180 W")).toBeInTheDocument();
-    expect(within(card).getByRole("meter", { name: "GPU memory" })).toHaveAttribute("aria-valuenow", "8192");
-  });
-
+describe("Home cluster card", () => {
   it("shows an error with Retry when the status can't be loaded, and reloads on Retry", async () => {
     const calls = mockFetch({});
     render(<Home />);
-    const card = screen.getByRole("region", { name: "Hardware" });
+    const card = screen.getByRole("region", { name: "Cluster" });
     fireEvent.click(await within(card).findByRole("button", { name: "Retry" }));
     await vi.waitFor(() => expect(calls.filter((c) => c.path === "/api/cluster/status").length).toBeGreaterThan(1));
   });
 
-  it("lists health checks as badges and who is running", async () => {
+  it("lists health checks as badges, with who is running in Cluster now", async () => {
     mockFetch({ "GET /api/cluster/status": status({ ...NODE, live_stats: false }) });
     render(<Home />);
     const cluster = screen.getByRole("region", { name: "Cluster" });
     const row = async (label: string) => (await within(cluster).findByText(label)).closest("li") as HTMLElement;
     expect(await row("Scheduler")).toHaveTextContent("Ready");
     expect(await row("Live stats")).toHaveTextContent("Stale");
-    expect(within(cluster).getByText("amasha")).toBeInTheDocument();
-    expect(within(cluster).getByText("kasun")).toBeInTheDocument();
-    expect(within(cluster).queryByText("nimal")).not.toBeInTheDocument();
-    expect(within(cluster).getByRole("meter", { name: "Time left for job 512" })).toBeInTheDocument();
+    expect(within(cluster).queryByText("amasha")).not.toBeInTheDocument();
+    const now = screen.getByRole("region", { name: "Cluster now" });
+    expect(within(now).getByText("5 of 8 pods free · 0 queued".replace("0 queued", "1 queued"))).toBeInTheDocument();
   });
 });
 

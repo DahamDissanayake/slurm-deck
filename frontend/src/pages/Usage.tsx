@@ -4,7 +4,6 @@ import { ApiError } from "../api/client";
 import { DAYS, type Totals, usage } from "../api/usage";
 import { Card } from "../components/ui/Card";
 import { BoltIcon, ChartIcon, ClockIcon, GpuIcon } from "../components/icons";
-import { UsageTabs } from "../components/UsageTabs";
 import { EmptyState } from "../components/ui/EmptyState";
 import { ErrorState } from "../components/ui/ErrorState";
 import { Skeleton } from "../components/ui/Skeleton";
@@ -47,7 +46,6 @@ export function Usage() {
   const jobs = data ? Object.values(data.jobs_by_state).reduce((a, b) => a + b, 0) : 0;
   return (
     <Card title="Usage">
-      <UsageTabs />
       <label className="mb-4 block text-sm text-text-dim">Period
         <select value={days} onChange={(e) => setDays(Number(e.target.value))}
                 className="ml-2 h-8 rounded-md border border-border bg-surface px-2 text-text hover:border-border-strong">

@@ -7,7 +7,12 @@ export type Cluster = {
   node: null | {
     gpu_util: number; gpu_mem_used_mb: number; gpu_mem_total_mb: number; cpu_util: number;
     mem_used_mb: number; mem_total_mb: number; live_stats: boolean;
+    gpu_temp: number; gpu_power_w: number;
+    /** Seconds since the stats file was written, as of `node_at`; null if there is no file. */
+    stats_age_s: number | null;
   };
+  /** When (Date.now()) the node stats last arrived; the panel adds the time since to stats_age_s. */
+  node_at?: number;
   pods_total: number;
   pods_used: number;
   queue: QueueJob[];
@@ -50,7 +55,11 @@ function connect() {
   ws.onopen = () => { attempt = 0; set({ connected: true }); };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
-    if (msg.type === "cluster") set({ cluster: msg });
+    if (msg.type === "cluster") set({ cluster: { ...msg, node_at: Date.now() } });
+    // The 2 s node-only message: its stats overlay the node from the last full one.
+    if (msg.type === "node" && state.cluster?.node) {
+      set({ cluster: { ...state.cluster, node_at: Date.now(), node: { ...state.cluster.node, ...msg.node } } });
+    }
     if (msg.type === "jobs") { banners = []; set({ jobs: msg.jobs, banners }); }
     if (msg.type === "banner") { banners = [...banners, msg]; set({ banners }); }
   };

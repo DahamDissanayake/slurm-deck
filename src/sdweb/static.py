@@ -24,4 +24,6 @@ def mount(app: FastAPI, path: str) -> None:
         target = (root / rest).resolve()
         if rest and target.is_file() and target.is_relative_to(root):
             return FileResponse(target)
+        if rest.startswith("assets/") or ("/" not in rest and "." in rest):
+            raise HTTPException(404)  # a missing asset, not an app route
         return FileResponse(index)
