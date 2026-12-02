@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nightly backup of the web app: a pg_dump of the database and an archive of the config
 # (the *.env files and install-state.json in /etc/slurm-deck-web, and the agent's audit
-# log). Run by sd-backup.timer as slurmadmin; every file is private (0600) to that account.
+# log). Run by sd-backup.timer as root in a systemd sandbox; every file is private (0600) in a 0700 folder.
 #
 #   sd-backup.sh              dump, archive, then prune to the newest BACKUP_KEEP
 #   sd-backup.sh --prune-only

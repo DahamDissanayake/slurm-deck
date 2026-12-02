@@ -1,7 +1,7 @@
 # Restoring a Slurm Deck backup
 
 The nightly backup (`sd-backup.timer`, 02:30 in the cluster's timezone) writes two private
-files per night to `/var/backups/slurm-deck/`, owned by `slurmadmin`, mode 0600:
+files per night to `/var/backups/slurm-deck/`, owned by root, mode 0600 in a 0700 folder:
 
 - `sd-<YYYYmmdd>.dump`: the database, a `pg_dump -Fc` archive
 - `sd-<YYYYmmdd>-config.tar.gz`: the `*.env` files and `install-state.json` from
@@ -9,11 +9,18 @@ files per night to `/var/backups/slurm-deck/`, owned by `slurmadmin`, mode 0600:
 
 It keeps the newest 14 (`BACKUP_KEEP`). With `BACKUP_COPY_TO_SHARED=1` in
 `/etc/slurm-deck-web/backup.env` each night is also copied to `$NFS_ROOT/.admin-backups/`
-(admins only). Nothing under `/shared/users` or `/shared/jobs` is part of this backup: those
+(admins only). Create that folder once on the NFS server, as root, before you turn the copy on:
+`install -d -m 0700 -o root <nfs export>/.admin-backups`. The login node can't create it
+because the export squashes root, and the unit skips the path while it's missing. Nothing under `/shared/users` or `/shared/jobs` is part of this backup: those
 are the users' files, and the web app never deletes them.
 
 Check that it ran: `systemctl list-timers sd-backup.timer` and `journalctl -u sd-backup.service`.
-Run one now: `sudo systemctl start sd-backup.service`.
+The unit runs as root under a systemd sandbox (`ProtectSystem=strict`, `ProtectHome=read-only`,
+`NoNewPrivileges`), because only root can reach the Docker socket and no account is in the
+`docker` group. It can write only `/var/backups/slurm-deck` and, via
+`sd-backup.service.d/nfs.conf`, `$NFS_ROOT/.admin-backups`.
+Run one now: `sudo systemctl start sd-backup.service`, then check
+`systemctl show sd-backup.service -p Result` (it should say `success`).
 
 ## Restore the database
 

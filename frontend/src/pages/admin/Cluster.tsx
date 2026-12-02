@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import { cluster, type NodeJob, type Pods, type Qos, type QosField, type Services } from "../../api/cluster";
 import { usePolled } from "../../api/poll";
 import { Card } from "../../components/ui/Card";
+import { Notice } from "../../components/ui/Notice";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { smallButton } from "./AdminLayout";
 
@@ -152,6 +153,18 @@ function PodsPanel() {
   );
 }
 
+const BACKUP_MAX_AGE_MS = 36 * 3600 * 1000;
+
+/** When the newest nightly backup was made; a warning when there is none or it is over 36 h old. */
+function BackupLine({ at }: { at: string | null | undefined }) {
+  const when = at ? new Date(at) : null;
+  const stale = !when || Date.now() - when.getTime() > BACKUP_MAX_AGE_MS;
+  if (stale) {
+    return <Notice tone="warning">{when ? `Last backup: ${when.toLocaleString()}, over 36 hours ago` : "Last backup: No backup yet"}</Notice>;
+  }
+  return <p className="text-sm text-text-dim">Last backup: {when.toLocaleString()}</p>;
+}
+
 /** Each service on both nodes, refreshed every 15 s. */
 export function ServiceUnits() {
   const { data, failed } = usePolled<Services>(cluster.services, 15000);
@@ -168,8 +181,9 @@ export function ServiceUnits() {
   return (
     <>
       {failed && <p role="alert" className="text-danger">Couldn't read service status.</p>}
+      {data && <BackupLine at={data.last_backup_at} />}
       {data && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {list("Login node", data.login)}
           {data.gpu_error ? <p role="alert" className="text-danger">GPU host: {data.gpu_error}</p>
             : list("GPU host", data.gpu)}

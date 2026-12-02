@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import time
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 
 from deckagent.protocol import RequestContext
@@ -42,6 +44,12 @@ def node_stats(ctx: RequestContext) -> NodeStats | None:
     return node
 
 
+@verb("ping", allow=ALL, session=False)
+def ping(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """Liveness for the web health check: no session, no side effects, no audit."""
+    return {"ok": True}
+
+
 @verb("cluster.status", allow=ALL)
 def status(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
     cfg = ctx.config
@@ -75,12 +83,25 @@ def queue(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
     return {"jobs": jobs}
 
 
+def last_backup_at(config: Any) -> str | None:
+    """UTC time of the newest nightly database dump (not the config archive), or None."""
+    newest = None
+    try:
+        for p in pathlib.Path(config.backup_dir).glob("sd-????????.dump"):
+            m = p.stat().st_mtime
+            newest = m if newest is None or m > newest else newest
+    except OSError:
+        return None
+    return None if newest is None else datetime.fromtimestamp(newest, UTC).isoformat()
+
+
 @verb("cluster.disk_free", allow=ALL)
-def disk_free(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, int]:
+def disk_free(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
     st = os.statvfs(ctx.config.nfs_root)
     total = st.f_blocks * st.f_frsize
     return {"total_bytes": total, "used_bytes": total - st.f_bfree * st.f_frsize,
-            "free_bytes": st.f_bavail * st.f_frsize}
+            "free_bytes": st.f_bavail * st.f_frsize,
+            "last_backup_at": last_backup_at(ctx.config)}
 
 
 @verb("job.time_left_all", allow=frozenset({"worker"}))

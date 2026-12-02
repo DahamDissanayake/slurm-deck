@@ -55,6 +55,11 @@ def _conflict(ctx, payload):
     raise AgentError("busy", "Try again later.", 409)
 
 
+@registry.verb("ping", allow=frozenset({"user", "admin", "worker"}), session=False)
+def _ping(ctx, payload):
+    return {"ok": True}
+
+
 @registry.verb("granted", allow=frozenset({"user"}), session=False)
 def _granted(ctx, payload):
     # A grant-authorised handler names who it acted for once the grant checks out.
@@ -270,6 +275,13 @@ def test_server_audits_each_verb(agent):
     got = [(x["verb"], x["actor"], x["result"]) for x in _audit_lines(agent)]
     assert got == [("echo", "amasha", "ok"), ("admin.only", "amasha", "not_allowed"),
                    ("conflict", "dinuka", "not_allowed"), ("no.such", None, "unknown_verb")]
+
+
+def test_ping_needs_no_session_and_is_not_audited(agent):
+    r = post(agent, "ping", json={}, session="")
+    assert r.status_code == 200 and r.json()["data"] == {"ok": True}
+    post(agent, "echo", json={"a": 1})
+    assert [x["verb"] for x in _audit_lines(agent)] == ["echo"]
 
 
 def test_session_free_handler_reports_its_actor(agent):

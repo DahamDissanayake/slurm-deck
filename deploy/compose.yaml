@@ -12,6 +12,12 @@
 # No service mounts /shared, munge, /etc/shadow or the Docker socket: all
 # privileged work goes through deck-agent's socket.
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
   image: slurm-deck-web:local
   build:
@@ -30,10 +36,11 @@ x-app: &app
   security_opt:
     - no-new-privileges:true
   restart: unless-stopped
+  logging: *logging
 
 services:
   db:
-    image: postgres:16
+    image: postgres:16.15
     environment:
       POSTGRES_USER: sdweb
       POSTGRES_DB: slurmdeck
@@ -52,6 +59,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    logging: *logging
     restart: unless-stopped
 
   migrate:
@@ -72,6 +80,13 @@ services:
       - "8000"
     volumes:
       - /run/slurm-deck-web:/run/slurm-deck-web:ro
+    healthcheck:
+      # /api/health checks the database and deck-agent; the image has no curl.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -88,7 +103,7 @@ services:
         condition: service_completed_successfully
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11.7
     environment:
       SD_PUBLIC_HOSTNAME: ${SD_PUBLIC_HOSTNAME:?set SD_PUBLIC_HOSTNAME}
       SD_SESSION_HOSTNAME: ${SD_SESSION_HOSTNAME:?set SD_SESSION_HOSTNAME}
@@ -103,8 +118,10 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
+    logging: *logging
     depends_on:
-      - web
+      web:
+        condition: service_healthy   # up only once /api/health passes
     restart: unless-stopped
 
 volumes:

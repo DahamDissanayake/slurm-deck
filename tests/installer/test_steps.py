@@ -68,7 +68,7 @@ def test_resume_skips_done_steps(ctx):
     ctx.gpu.fail_on = "sudoers"
     with pytest.raises(steps.InstallError):
         steps.run_all(ctx)
-    assert ctx.state.data["done"] == ["preflight", "site_values", "accounts_login"]
+    assert ctx.state.data["done"] == ["preflight", "log_limits", "site_values", "accounts_login"]
     first = [c for c in ctx.gpu.cmds if "useradd" in c]
     ctx.gpu.fail_on, ctx.login.cmds = None, []
     steps.run_all(ctx)
@@ -186,12 +186,18 @@ def test_network_waits_for_a_hand_made_forward_and_installs_the_scripts_on_the_g
     assert steps.network(ctx) is False
 
 
-def test_backups_install_a_timer_for_the_admin_account_in_the_cluster_timezone(ctx):
+def test_backups_install_a_root_sandboxed_unit_and_a_timer_in_the_cluster_timezone(ctx):
     ctx.state.data["answers"]["timezone"] = "Asia/Colombo"
+    ctx.state.data["answers"]["nfs_root"] = "/data"
     steps.backups(ctx)
     written = " ".join(ctx.login.inputs)
     assert "OnCalendar=*-*-* 02:30:00 Asia/Colombo" in written and "@CLUSTER_TZ@" not in written
     assert f"ExecStart={REPO}/deploy/cluster/sd-backup.sh" in written and "@REPO@" not in written
+    assert "User=" not in written
+    assert "install -d -m 0700 -o root /var/backups/slurm-deck" in ctx.login.cmds
+    # The NFS export squashes root, so the login node never creates the shared folder.
+    assert not any(".admin-backups" in c for c in ctx.login.cmds)
+    assert "[Service]\nReadWritePaths=-/data/.admin-backups\n" in ctx.login.inputs
     assert "systemctl daemon-reload && systemctl enable --now sd-backup.timer" in ctx.login.cmds
 
 
@@ -370,3 +376,61 @@ def test_check_never_shows_the_mail_secrets(ctx, capsys):
     steps.run_all(ctx)
     shown = "\n".join(ctx.planned + logged) + capsys.readouterr().out
     assert "pw-secret" not in shown and "re_secret123" not in shown
+
+
+def test_jupyter_env_is_built_from_the_spec_and_locked_down(ctx):
+    ctx.gpu.codes = {r"-x /shared/envs/jupyter/bin/jupyter": 1}
+    steps.jupyter_env(ctx)
+    cmds = ctx.gpu.cmds
+    create = "/shared/miniforge3/bin/mamba env create -y -p /shared/envs/jupyter"
+    assert any(create in c for c in cmds)
+    assert any("chown -R sd-ops:gpuadmins /shared/envs/jupyter" in c for c in cmds)
+    assert any("setfacl -R -b /shared/envs/jupyter" in c for c in cmds)
+    assert any("chmod -R go-w /shared/envs/jupyter" in c for c in cmds)
+    assert any("jupyter --version" in c for c in cmds)
+
+
+def test_jupyter_env_is_not_rebuilt_when_it_exists(ctx):
+    steps.jupyter_env(ctx)
+    assert not any("env create" in c for c in ctx.gpu.cmds)
+    assert any("chown -R sd-ops:gpuadmins" in c for c in ctx.gpu.cmds)
+
+
+def test_jupyter_env_fails_clearly_without_mamba_or_conda(ctx):
+    ctx.gpu.codes = {r"miniforge3/bin/(mamba|conda)": 1, r"bin/jupyter\]": 1}
+    with pytest.raises(steps.InstallError, match="no mamba or conda"):
+        steps.jupyter_env(ctx)
+
+
+def test_jupyter_env_comes_on_the_gpu_host_before_network():
+    names = [n for n, _ in steps.STEPS]
+    assert names.index("gpuhost_bootstrap") < names.index("jupyter_env") < names.index("network")
+
+
+JOURNAL_CONF = "/etc/systemd/journald.conf.d/slurm-deck.conf"
+
+
+def test_log_limits_write_the_journal_cap_and_restart_journald_on_change(ctx):
+    steps.log_limits(ctx)
+    assert any(c.startswith("install -d") and "journald.conf.d" in c for c in ctx.login.cmds)
+    assert "[Journal]\nSystemMaxUse=500M\n" in ctx.login.inputs
+    assert any(JOURNAL_CONF in c and "journald.conf.d" in c for c in ctx.login.cmds)
+    assert any("systemctl restart systemd-journald" in c for c in ctx.login.cmds)
+
+
+def test_log_limits_leave_journald_alone_when_the_file_is_current(ctx, monkeypatch):
+    monkeypatch.setitem(REPLIES, r"^cat /etc/systemd/journald", "[Journal]\nSystemMaxUse=500M\n")
+    steps.log_limits(ctx)
+    assert not any("restart systemd-journald" in c for c in ctx.login.cmds)
+    assert "[Journal]\nSystemMaxUse=500M\n" not in ctx.login.inputs
+
+
+def test_log_limits_run_every_time_and_early():
+    names = [n for n, _ in steps.STEPS]
+    assert "log_limits" in steps.ALWAYS
+    assert names.index("preflight") < names.index("log_limits") < names.index("agent")
+
+
+def test_web_stack_prunes_the_build_cache(ctx):
+    steps.web_stack(ctx)
+    assert "docker builder prune -f" in ctx.login.cmds

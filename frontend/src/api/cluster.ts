@@ -8,7 +8,7 @@ export type Pods = { pods_total: number; pods: { pod: number; job_id: string | n
                                                   user: string | null }[];
                      fits: { n: number; ok: boolean; message: string }[] };
 export type Services = { login: Record<string, string>; gpu: Record<string, string>;
-                         gpu_error: string };
+                         gpu_error: string; last_backup_at?: string | null };
 export type NodeJob = { job_id: string; user: string; name: string; state: string };
 
 export const AREAS = ["datasets", "models", "envs", "data", "images", "scripts"];

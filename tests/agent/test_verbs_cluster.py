@@ -32,3 +32,12 @@ def test_disk_free_and_time_left(agent):
     with pytest.raises(AgentCallError) as e:
         agent.call("job.time_left_all")
     assert e.value.status == 403
+
+
+def test_ping_is_a_session_free_verb_that_only_says_ok():
+    from deckagent.verbs import REGISTRY
+    from deckagent.verbs.cluster import ping
+
+    v = REGISTRY.get("ping")
+    assert v is not None and v.session is False
+    assert ping(None, {}) == {"ok": True}

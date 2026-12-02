@@ -24,6 +24,7 @@ from sdweb.deps import ApiError
 from sdweb.envs.routes import router as envs_router
 from sdweb.files.routes import router as files_router
 from sdweb.files.tus import router as uploads_router
+from sdweb.health import router as health_router
 from sdweb.jobs.routes import router as jobs_router
 from sdweb.jobs.templates import router as templates_router
 from sdweb.live.routes import router as live_router
@@ -49,6 +50,7 @@ def create_app(settings: WebSettings, agent: Any | None = None) -> FastAPI:
     def _api_error(request: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse({"error": exc.code, **exc.extra}, status_code=exc.status)
 
+    app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(accounts_router)
     app.include_router(allowlist_router)

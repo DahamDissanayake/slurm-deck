@@ -13,6 +13,8 @@ import secrets
 import shlex
 import subprocess
 import sys
+import time
+from datetime import UTC, datetime
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,6 +101,9 @@ class Ctx:
     apply_hardening: bool = False
     planned: list[str] = field(default_factory=list)
     log: Callable[[str], None] = print
+    health_timeout: float = 180.0
+    health_interval: float = 3.0
+    sleep: Callable[[float], None] = time.sleep
 
     @property
     def answers(self) -> dict[str, Any]:
@@ -125,7 +130,12 @@ def render(name: str, values: dict[str, Any]) -> str:
     empty = [i for i in ids if i not in OPTIONAL and not str(values.get(i, "")).strip()]
     if empty:
         raise InstallError(f"{name}: no value for {', '.join(sorted(empty))}")
-    return tmpl.substitute({i: values.get(i, "") for i in ids})
+    found = {i: values.get(i, "") for i in ids}
+    if name == "site.env.tmpl":
+        # site.env is sourced by bash scripts, so quote every value. systemd's
+        # EnvironmentFile= strips one layer of single quotes, so the units read it too.
+        found = {i: shlex.quote(str(v)) for i, v in found.items()}
+    return tmpl.substitute(found)
 
 
 # (key, prompt, default); no default means the answer is required.
@@ -176,6 +186,20 @@ def preflight(ctx: Ctx) -> None:
             ctx.log(f"warning: this machine does not have {what}")
         else:
             raise InstallError(f"preflight: need {what}" + (" (--accept-small to go on)" if soft else ""))
+
+
+JOURNAL_CONF = "/etc/systemd/journald.conf.d/slurm-deck.conf"
+JOURNAL_CAP = "[Journal]\nSystemMaxUse=500M\n"
+BUILDER_PRUNE = "docker builder prune -f"
+
+
+def log_limits(ctx: Ctx) -> None:
+    """Cap the systemd journal; journald restarts only when the drop-in changes."""
+    ctx.login.run("install -d -m 0755 /etc/systemd/journald.conf.d")
+    if ctx.login.run(f"cat {JOURNAL_CONF}", check=False).stdout == JOURNAL_CAP:
+        return
+    ctx.login.write(JOURNAL_CONF, JOURNAL_CAP)
+    ctx.login.run("systemctl restart systemd-journald")
 
 
 def site_values(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
@@ -316,6 +340,32 @@ def gpuhost_bootstrap(ctx: Ctx) -> None:
         raise InstallError("gpuhost_bootstrap: the helper did not answer ping")
 
 
+def jupyter_env(ctx: Ctx) -> None:
+    """On the GPU host: build the shared Jupyter env that notebook, terminal and
+    TensorBoard sessions run from, when it is missing, and lock it down."""
+    gpu, root = ctx.gpu, ctx.answers["nfs_root"].rstrip("/")
+    dest, q = f"{root}/envs/jupyter", shlex.quote
+    conda = next((c for c in (f"{root}/miniforge3/bin/mamba", f"{root}/miniforge3/bin/conda")
+                  if gpu.run(f"[ -x {q(c)} ]", check=False).returncode == 0), "")
+    if not conda and not ctx.check:
+        raise InstallError(f"jupyter_env: no mamba or conda under {root}/miniforge3 on the GPU "
+                           "host; install Miniforge there first")
+    conda = conda or f"{root}/miniforge3/bin/mamba"
+    if gpu.run(f"[ -x {q(dest + '/bin/jupyter')} ]", check=False).returncode:
+        spec = f"/tmp/sd-jupyter-env.{ctx.state.data['generated'].setdefault('jupyter_tag', secrets.token_hex(4))}.yml"
+        gpu.write(spec, (ctx.repo / "deploy/cluster/jupyter-env.yml").read_text())
+        gpu.run(f"install -d -m 0755 {q(root + '/envs')}")
+        try:
+            gpu.run(f"{q(conda)} env create -y -p {q(dest)} -f {q(spec)}")
+        finally:
+            gpu.run(f"rm -f {q(spec)}", check=False)
+    gpu.run(f"chown -R sd-ops:gpuadmins {q(dest)}")
+    gpu.run(f"setfacl -R -b {q(dest)} 2>/dev/null || true")
+    gpu.run(f"chmod -R go-w {q(dest)}")
+    if gpu.run(f"{q(dest + '/bin/jupyter')} --version", check=False).returncode and not ctx.check:
+        raise InstallError(f"jupyter_env: {dest}/bin/jupyter does not run")
+
+
 def slurm_assoc(ctx: Ctx) -> None:
     a = ctx.answers
     ctx.login.run(f"sacctmgr -i add user sd-ops account={shlex.quote(a['slurm_account'])} "
@@ -359,6 +409,10 @@ def agent(ctx: Ctx) -> None:
     ctx.login.run(f"install -d -o {shlex.quote(admin)} /opt/slurm-deck-web")
     # No bin/pip means a venv made without python3-venv: make it again.
     ctx.login.run(f"[ -x {venv}/bin/pip ] || {{ rm -rf {venv}; python3 -m venv {venv}; }}")
+    # The version string stays the same between commits, so pip alone would keep the old
+    # code: force the package itself in again, then make sure its dependencies are there.
+    repo = shlex.quote(str(ctx.repo))
+    ctx.login.run(f"{venv}/bin/pip install -q --force-reinstall --no-deps {repo}")
     ctx.login.run(f"{venv}/bin/pip install -q {shlex.quote(str(ctx.repo) + '[agent]')}")
     ctx.login.write("/etc/systemd/system/deck-agent.service",
                     (ctx.repo / "deploy/systemd/deck-agent.service").read_text())
@@ -397,16 +451,24 @@ def web_stack(ctx: Ctx) -> None:
         raise InstallError(f"web_stack: creating the first admin failed:\n{r.stdout.strip()}")
     if not ctx.check:
         ctx.log(r.stdout.strip())
+    ctx.login.run(BUILDER_PRUNE)
 
 
 def backups(ctx: Ctx) -> None:
-    """The nightly backup: a timer that runs deploy/cluster/sd-backup.sh as the admin account."""
+    """The nightly backup: a timer that runs deploy/cluster/sd-backup.sh as root in a sandbox."""
     a, systemd = ctx.answers, ctx.repo / "deploy/systemd"
     unit = (systemd / "sd-backup.service").read_text().replace("@REPO@", str(ctx.repo))
     timer = (systemd / "sd-backup.timer").read_text().replace("@CLUSTER_TZ@", a["timezone"])
-    ctx.login.run(f"install -d -m 0700 -o {shlex.quote(a['admin_unix_user'])} /var/backups/slurm-deck")
-    ctx.login.write("/etc/systemd/system/sd-backup.service",
-                    unit.replace("User=slurmadmin", f"User={a['admin_unix_user']}"))
+    shared = f"{a['nfs_root'].rstrip('/')}/.admin-backups"
+    ctx.login.run("install -d -m 0700 -o root /var/backups/slurm-deck")
+    # The sandbox only lets the unit write its folder, so the optional shared copy (admin-only,
+    # BACKUP_COPY_TO_SHARED=1 in backup.env) is listed here too. The leading "-" lets the unit
+    # start when that folder is missing. The login node can't create it: the NFS export
+    # squashes root, so an admin makes it on the NFS server (see docs/operations/restore.md).
+    ctx.login.write("/etc/systemd/system/sd-backup.service", unit)
+    ctx.login.run("install -d /etc/systemd/system/sd-backup.service.d")
+    ctx.login.write("/etc/systemd/system/sd-backup.service.d/nfs.conf",
+                    f"[Service]\nReadWritePaths=-{shared}\n")
     ctx.login.write("/etc/systemd/system/sd-backup.timer", timer)
     ctx.login.run("systemctl daemon-reload && systemctl enable --now sd-backup.timer")
 
@@ -501,8 +563,10 @@ def summary(ctx: Ctx) -> None:
 
 
 STEPS: list[tuple[str, Callable[[Ctx], Any]]] = [
-    ("preflight", preflight), ("site_values", site_values), ("accounts_login", accounts_login),
-    ("gpuhost_bootstrap", gpuhost_bootstrap), ("slurm_assoc", slurm_assoc),
+    ("preflight", preflight), ("log_limits", log_limits), ("site_values", site_values),
+    ("accounts_login", accounts_login),
+    ("gpuhost_bootstrap", gpuhost_bootstrap), ("jupyter_env", jupyter_env),
+    ("slurm_assoc", slurm_assoc),
     ("secrets", secrets_step), ("agent", agent), ("db_firewall", db_firewall),
     ("web_stack", web_stack),
     ("backups", backups), ("network", network), ("harden", harden), ("summary", summary),
@@ -511,7 +575,18 @@ STEPS: list[tuple[str, Callable[[Ctx], Any]]] = [
 
 # Idempotent steps that run every time, so a fixed installer reaches an
 # existing install: accounts and groups, and the config files from saved answers.
-ALWAYS = frozenset({"accounts_login", "secrets"})
+ALWAYS = frozenset({"accounts_login", "secrets", "log_limits"})
+
+
+def _run_step(ctx: Ctx, name: str, step: Callable[..., Any], given: dict[str, Any] | None) -> None:
+    ctx.log(f"==> {name}")
+    try:
+        finished = step(ctx, given) if step in (site_values, secrets_step) else step(ctx)
+    except InstallError:
+        ctx.log(f"{name} failed; fix the cause and run the installer again to resume")
+        raise
+    if finished is not False and not ctx.check:
+        ctx.state.mark(name)
 
 
 def run_all(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
@@ -520,11 +595,56 @@ def run_all(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
         if ctx.state.done(name) and name not in ALWAYS:
             ctx.log(f"{name}: done already")
             continue
-        ctx.log(f"==> {name}")
-        try:
-            finished = step(ctx, given) if step in (site_values, secrets_step) else step(ctx)
-        except InstallError:
-            ctx.log(f"{name} failed; fix the cause and run the installer again to resume")
-            raise
-        if finished is not False and not ctx.check:
-            ctx.state.mark(name)
+        _run_step(ctx, name, step, given)
+
+
+def web_upgrade(ctx: Ctx) -> None:
+    """Rebuild the web image and bring the stack up (which migrates), then wait for health."""
+    compose = f"cd {shlex.quote(str(ctx.repo / 'deploy'))} && docker compose"
+    ctx.login.run(f"{compose} build && {compose} up -d")   # `up` runs the migration first
+    if not ctx.check:
+        deadline = time.monotonic() + ctx.health_timeout
+        while True:
+            status = ctx.login.run(
+                f"{compose} ps -q web | xargs docker inspect --format '{{{{.State.Health.Status}}}}'",
+                check=False).stdout.strip()
+            if status == "healthy":
+                break
+            if time.monotonic() >= deadline:
+                raise InstallError(f"web_upgrade: the web container is not healthy after "
+                                   f"{ctx.health_timeout:.0f} s (last status: {status or 'none'})")
+            ctx.sleep(ctx.health_interval)
+    else:
+        ctx.login.run(f"{compose} ps -q web | xargs docker inspect --format "
+                      "'{{.State.Health.Status}}'")
+    ctx.login.run(BUILDER_PRUNE)
+
+
+UPGRADE_SKIPPED = frozenset({"harden", "summary"})   # harden is the cutover's, never an upgrade's
+
+
+def run_upgrade(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
+    """Bring an installed login node to the checked-out commit: any step not yet done
+    (a newly added one), then the code steps again, then the web stack."""
+    repo = shlex.quote(str(ctx.repo))
+    # The installer runs as root but the checkout belongs to the admin account, and git
+    # refuses another user's repository ("dubious ownership") unless it is marked safe.
+    git = f"git -c safe.directory={repo} -C {repo}"
+    if ctx.login.run(f"{git} status --porcelain").stdout.strip():
+        raise InstallError("the checkout has uncommitted changes; commit, stash or discard "
+                           "them so the upgrade installs a known commit")
+    ran: set[str] = set()
+    for name, step in STEPS:
+        if name in UPGRADE_SKIPPED or (ctx.state.done(name) and name not in ALWAYS):
+            continue
+        _run_step(ctx, name, step, given)
+        ran.add(name)
+    for name, step in ((n, f) for n, f in STEPS if n in ("agent", "db_firewall", "backups")):
+        if name not in ran:
+            _run_step(ctx, name, step, given)
+    ctx.log("==> web_upgrade")
+    web_upgrade(ctx)
+    commit = ctx.out(ctx.login, f"{git} rev-parse HEAD", "<commit>")
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ctx.login.write(f"{CONF}/deployed", f"commit={commit}\nat={at}\n", "0644")
+    ctx.log(f"\nUpgraded to {commit[:12]}; the web container is healthy.")

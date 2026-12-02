@@ -71,6 +71,25 @@ describe("Cluster", () => {
     render(<Cluster />);
     expect(await screen.findByText(/mariadb: failed/)).toBeInTheDocument();
   });
+
+  it("warns when there is no backup or it is old, and shows the time when fresh", async () => {
+    const body = (last_backup_at: string | null) => ({ body: { login: { "sd-backup.timer": "active" },
+      gpu: {}, gpu_error: "", last_backup_at } });
+    cluster({ "GET /api/admin/service-status": body(null) });
+    const { unmount } = render(<Cluster />);
+    expect(await screen.findByText(/No backup yet/)).toBeInTheDocument();
+    expect(screen.getByText(/sd-backup.timer: active/)).toBeInTheDocument();
+    unmount();
+    cluster({ "GET /api/admin/service-status": body(new Date(Date.now() - 48 * 3600 * 1000).toISOString()) });
+    const second = render(<Cluster />);
+    expect(await screen.findByText(/over 36 hours ago/)).toBeInTheDocument();
+    second.unmount();
+    cluster({ "GET /api/admin/service-status": body(new Date(Date.now() - 3600 * 1000).toISOString()) });
+    render(<Cluster />);
+    expect(await screen.findByText(/Last backup:/)).toBeInTheDocument();
+    expect(screen.queryByText(/over 36 hours/)).toBeNull();
+    expect(screen.queryByText(/No backup yet/)).toBeNull();
+  });
 });
 
 describe("SharedAssets", () => {

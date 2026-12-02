@@ -181,6 +181,14 @@ class _Handler(socketserver.BaseRequestHandler):
             log.exception("unhandled error in deck-agent request")
             status, ctype, result = 500, "application/json", "internal"
             body = error_body("internal", "Something went wrong.")
+        if self.verb_name == "ping" and result == "ok":
+            pass   # the health check polls this every few seconds; nothing to record
+        else:
+            self._audit(result)
+        self._reply(sock, status, ctype, body, extra, chunks)
+
+    def _audit(self, result: str) -> None:
+        config = self.server.config
         caller = self.caller
         reported = self.reported
         actor = caller.username if caller and caller.username else reported.get("actor")
@@ -188,6 +196,9 @@ class _Handler(socketserver.BaseRequestHandler):
               verb=self.verb_name, target=reported.get("target", ""),
               detail={"peer_uid": self.peer, "role": caller.role if caller else None},
               result=result)
+
+    def _reply(self, sock: socket.socket, status: int, ctype: str, body: bytes,
+               extra: Mapping[str, str], chunks: Iterable[bytes] | None) -> None:
         lines = [f"HTTP/1.1 {status} {REASONS.get(status, 'Error')}", f"Content-Type: {ctype}"]
         if chunks is None:   # a streamed body has no length: it ends when we close
             lines.append(f"Content-Length: {len(body)}")

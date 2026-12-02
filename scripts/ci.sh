@@ -88,7 +88,14 @@ tarfile.open(urllib.request.urlretrieve(url)[0]).extractall("/opt")
 PY
                 ln -s "/opt/node-v$NODE_VERSION-linux-$arch" /opt/node
             fi
-            su ci -c "python -m venv /home/ci/venv && /home/ci/venv/bin/pip install -q -e /work[web,agent,dev]"
+            # Passwordless sudo for ci, inside this throwaway container only, so the
+            # root step can run the root-marked tests. Every other step stays non-root.
+            apt-get update -q >/dev/null
+            apt-get install -y -q sudo >/dev/null
+            echo "ci ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ci
+            chmod 0440 /etc/sudoers.d/ci
+            visudo -cf /etc/sudoers.d/ci
+            su ci -c "python -m venv /home/ci/venv && /home/ci/venv/bin/pip install -q -c /work/deploy/constraints-web.txt -e /work[web,agent,dev]"
             exec su ci -c "PATH=/home/ci/venv/bin:/opt/node/bin:\$PATH bash /work/scripts/ci.sh"
         '
     exit $?

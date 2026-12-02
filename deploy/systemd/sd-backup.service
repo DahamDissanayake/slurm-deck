@@ -4,11 +4,16 @@ After=docker.service
 
 [Service]
 Type=oneshot
+# Runs as root: only root can use the Docker socket (nobody is in the docker group) and read the
+# root-only config. The sandbox below limits what that root can touch. It writes only the backup
+# folder; the installer adds the shared copy folder in sd-backup.service.d/nfs.conf.
 # The installer replaces @REPO@ with this checkout's path.
-User=slurmadmin
-# slurmadmin needs to read the root-only config (agent.env) and the agent's audit log, and nothing else.
-AmbientCapabilities=CAP_DAC_READ_SEARCH
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+UMask=0077
+ReadWritePaths=/var/backups/slurm-deck
 EnvironmentFile=-/etc/slurm-deck-web/site.env
 EnvironmentFile=-/etc/slurm-deck-web/backup.env
 ExecStart=@REPO@/deploy/cluster/sd-backup.sh

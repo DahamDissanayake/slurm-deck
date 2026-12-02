@@ -100,6 +100,7 @@ def agent(tmp_path, monkeypatch):
     env = {"SD_AGENT_SOCKET": str(tmp_path / "agent.sock"), "SD_WEB_UID": str(os.getuid()),
            "SD_WORKER_UID": "1", "SD_SLURM_BIN": str(bindir), "SD_COMPUTE_NODE": "gpu1",
            "SD_NFS_ROOT": str(tmp_path / "shared"), "SD_AUDIT_LOG": str(tmp_path / "audit"),
+           "SD_BACKUP_DIR": str(tmp_path / "backups"),
            "SD_GPU_HELPER_SSH": "sdprov@gpu-host", "SD_GPU_HELPER_KEY": "/k",
            "SD_GRANT_KEY_FILE": str(tmp_path / "grant.key"),
            "SD_AGENT_SOCKET_GROUP": grp.getgrgid(os.getgid()).gr_name}

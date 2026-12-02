@@ -63,3 +63,43 @@ def test_caddy_serves_sessions_on_their_own_name():
     assert "flush_interval -1" in block and "/ca.crt" not in block
     caddy_env = _services()["caddy"]["environment"]
     assert caddy_env["SD_SESSION_HOSTNAME"].startswith("${SD_SESSION_HOSTNAME:?")
+
+
+def test_web_has_a_health_check_and_caddy_waits_for_it():
+    services = _services()
+    hc = services["web"]["healthcheck"]
+    assert hc["test"][:3] == ["CMD", "python", "-c"]
+    assert "127.0.0.1:8000/api/health" in hc["test"][3]
+    assert (hc["interval"], hc["timeout"], hc["retries"], hc["start_period"]) == (
+        "10s", "5s", 6, "20s")
+    assert services["caddy"]["depends_on"]["web"]["condition"] == "service_healthy"
+
+
+def test_build_inputs_are_pinned():
+    import re
+
+    def tagged(ref):
+        tag = ref.split(":", 1)[1] if ":" in ref else ""
+        assert re.match(r"^\d+\.\d+", tag), f"{ref} needs a major.minor tag"
+
+    dockerfile = (DEPLOY / "web.Dockerfile").read_text()
+    for ref in re.findall(r"^FROM\s+(\S+)", dockerfile, re.M):
+        tagged(ref)
+    for ref in re.findall(r"^\s*image:\s*(\S+)", (DEPLOY / "compose.yaml").read_text(), re.M):
+        if ref != "slurm-deck-web:local":
+            tagged(ref)
+    assert "-c deploy/constraints-web.txt" in dockerfile
+    lines = (DEPLOY / "constraints-web.txt").read_text().splitlines()
+    pins = [x for x in lines if x.strip() and not x.startswith("#")]
+    assert pins
+    for line in pins:
+        assert re.match(r"^[A-Za-z0-9_.\-\[\]]+==[^=\s]+$", line), line
+
+
+def test_every_service_caps_logs():
+    services = _services()
+    assert set(services) == {"db", "migrate", "web", "worker", "caddy"}
+    for name, svc in services.items():
+        logging = svc.get("logging")
+        assert logging == {"driver": "json-file",
+                           "options": {"max-size": "10m", "max-file": "3"}}, name
