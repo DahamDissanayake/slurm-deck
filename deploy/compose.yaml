@@ -33,7 +33,7 @@ x-app: &app
 
 services:
   db:
-    image: postgres:16
+    image: postgres:16.15
     environment:
       POSTGRES_USER: sdweb
       POSTGRES_DB: slurmdeck
@@ -95,7 +95,7 @@ services:
         condition: service_completed_successfully
 
   caddy:
-    image: caddy:2
+    image: caddy:2.11.7
     environment:
       SD_PUBLIC_HOSTNAME: ${SD_PUBLIC_HOSTNAME:?set SD_PUBLIC_HOSTNAME}
       SD_SESSION_HOSTNAME: ${SD_SESSION_HOSTNAME:?set SD_SESSION_HOSTNAME}
