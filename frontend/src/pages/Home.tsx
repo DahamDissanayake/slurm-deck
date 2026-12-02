@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useLive } from "../api/live";
 import { Link, useLocation } from "../app/navigation";
 import { ClusterCard, ClusterTiles, HardwareCard, useStatus } from "../components/ClusterCards";
+import { ClusterNow } from "../components/ClusterNow";
 import { FolderIcon, JobsIcon, PlusIcon, ServerIcon } from "../components/icons";
 import { JobCard } from "../components/JobCard";
 import { buttonClass } from "../components/ui/Button";
@@ -32,6 +33,7 @@ export function Home() {
   return (
     <div className="space-y-6">
       {cluster?.maintenance && <Notice>{cluster.maintenance}</Notice>}
+      <ClusterNow />
       <ClusterTiles cluster={cluster} />
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
         {QUICK.map(({ href, label, icon, variant }) => (
@@ -68,7 +70,7 @@ export function Home() {
         </div>
         <div className="space-y-6">
           <div id="hardware" className="scroll-mt-20"><HardwareCard status={status} /></div>
-          <div id="cluster" className="scroll-mt-20"><ClusterCard status={status} cluster={cluster} /></div>
+          <div id="cluster" className="scroll-mt-20"><ClusterCard status={status} /></div>
         </div>
       </div>
     </div>

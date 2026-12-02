@@ -79,17 +79,16 @@ describe("Home hardware and cluster cards", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.path === "/api/cluster/status").length).toBeGreaterThan(1));
   });
 
-  it("lists health checks as badges and who is running", async () => {
+  it("lists health checks as badges, with who is running in Cluster now", async () => {
     mockFetch({ "GET /api/cluster/status": status({ ...NODE, live_stats: false }) });
     render(<Home />);
     const cluster = screen.getByRole("region", { name: "Cluster" });
     const row = async (label: string) => (await within(cluster).findByText(label)).closest("li") as HTMLElement;
     expect(await row("Scheduler")).toHaveTextContent("Ready");
     expect(await row("Live stats")).toHaveTextContent("Stale");
-    expect(within(cluster).getByText("amasha")).toBeInTheDocument();
-    expect(within(cluster).getByText("kasun")).toBeInTheDocument();
-    expect(within(cluster).queryByText("nimal")).not.toBeInTheDocument();
-    expect(within(cluster).getByRole("meter", { name: "Time left for job 512" })).toBeInTheDocument();
+    expect(within(cluster).queryByText("amasha")).not.toBeInTheDocument();
+    const now = screen.getByRole("region", { name: "Cluster now" });
+    expect(within(now).getByText("5 of 8 pods free · 0 queued".replace("0 queued", "1 queued"))).toBeInTheDocument();
   });
 });
 

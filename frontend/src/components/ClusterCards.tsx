@@ -3,10 +3,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import type { Cluster } from "../api/live";
 import { usePolled } from "../api/poll";
 import { type ClusterStatus, type Node, usage } from "../api/usage";
-import { initials } from "../app/UserMenu";
 import { BoltIcon, ChartIcon, GpuIcon, MemoryIcon, ServerIcon, ThermometerIcon } from "./icons";
-import { TimeLeft } from "./JobCard";
-import { PodBlocks } from "./PodBlocks";
 import { Card } from "./ui/Card";
 import { EmptyState } from "./ui/EmptyState";
 import { ErrorState } from "./ui/ErrorState";
@@ -123,9 +120,8 @@ function Check({ label, state, detail }: { label: string; state: string; detail?
   );
 }
 
-/** Health checks, pods, and who is running with how long they have left. */
-export function ClusterCard({ status, cluster }: { status: ReturnType<typeof useStatus>; cluster: Cluster | null }) {
-  const running = (cluster?.queue ?? []).filter((j) => j.state === "RUNNING");
+/** Scheduler, GPU node and live-stats health checks. */
+export function ClusterCard({ status }: { status: ReturnType<typeof useStatus> }) {
   return (
     <Card title="Cluster" icon={<ServerIcon />}>
       {body(status, (d) => {
@@ -138,33 +134,9 @@ export function ClusterCard({ status, cluster }: { status: ReturnType<typeof use
                      state={node ? node.state.split(/[*~#!%$@^-]/)[0].toUpperCase() : "DOWN"} />
               <Check label="Live stats" state={node?.live_stats ? "OK" : "STALE"} />
             </ul>
-            <div className="mt-4 border-t border-border pt-4">
-              <div className="mb-2 text-sm text-text-dim">Pods {d.pods_used} of {d.pods_total} in use</div>
-              <PodBlocks used={d.pods_used} total={d.pods_total} />
-            </div>
           </>
         );
       }, "Loading cluster status")}
-      <div className="mt-4 border-t border-border pt-4">
-        <h3 className="mb-2 text-sm text-text-dim">Who's running</h3>
-        {running.length === 0 ? <p className="text-md text-text-dim">Nobody right now.</p> : (
-          <ul className="space-y-2">
-            {running.map((j) => (
-              <li key={j.job_id} className="flex items-center gap-3">
-                <span aria-hidden="true"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent">
-                  {initials(j.user)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-md text-text">{j.user}</span>
-                  <span className="block text-xs text-text-dim">{j.pods} pod{j.pods === 1 ? "" : "s"}</span>
-                </span>
-                <TimeLeft job={j} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </Card>
   );
 }
