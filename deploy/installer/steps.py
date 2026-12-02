@@ -611,7 +611,10 @@ def run_upgrade(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
     """Bring an installed login node to the checked-out commit: any step not yet done
     (a newly added one), then the code steps again, then the web stack."""
     repo = shlex.quote(str(ctx.repo))
-    if ctx.login.run(f"git -C {repo} status --porcelain").stdout.strip():
+    # The installer runs as root but the checkout belongs to the admin account, and git
+    # refuses another user's repository ("dubious ownership") unless it is marked safe.
+    git = f"git -c safe.directory={repo} -C {repo}"
+    if ctx.login.run(f"{git} status --porcelain").stdout.strip():
         raise InstallError("the checkout has uncommitted changes; commit, stash or discard "
                            "them so the upgrade installs a known commit")
     ran: set[str] = set()
@@ -625,7 +628,7 @@ def run_upgrade(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
             _run_step(ctx, name, step, given)
     ctx.log("==> web_upgrade")
     web_upgrade(ctx)
-    commit = ctx.out(ctx.login, f"git -C {repo} rev-parse HEAD", "<commit>")
+    commit = ctx.out(ctx.login, f"{git} rev-parse HEAD", "<commit>")
     at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     ctx.login.write(f"{CONF}/deployed", f"commit={commit}\nat={at}\n", "0644")
     ctx.log(f"\nUpgraded to {commit[:12]}; the web container is healthy.")

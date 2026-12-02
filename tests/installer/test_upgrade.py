@@ -132,6 +132,8 @@ def test_check_upgrade_plans_and_runs_nothing(tmp_path):
     (tmp_path / "deploy/cluster/sd-db-port.nft").write_text("")
     steps.run_upgrade(ctx)
     assert any("status --porcelain" in p for p in ctx.planned)
+    # root runs git on the admin's checkout, so it must be marked safe
+    assert any("-c safe.directory=" in p and "status --porcelain" in p for p in ctx.planned)
     assert any("docker compose build" in p for p in ctx.planned)
 
 
