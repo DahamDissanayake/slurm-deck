@@ -21,6 +21,8 @@ class LiveAgent:
         self.calls.append(verb)
         if verb == "job.list":
             return {"jobs": self.jobs_by_session.get(session, [])}
+        if verb == "cluster.live_stats":
+            return {"fields": {"gpu_util": 70, "live_stats": True}, "stats_age_s": 1.5}
         return {"cluster.status": {"node": {"state": "MIXED"}, "pods_total": 8, "pods_used": 3,
                                    "partition_max_s": 86400},
                 "cluster.queue": {"jobs": [{"job_id": "1", "user": "x", "state": "RUNNING"}]},
@@ -131,3 +133,26 @@ def test_jobs_carry_their_kind(live):
     with _ws(c) as ws:
         jobs = _until(ws, "jobs")["jobs"]
     assert [(j["job_id"], j["kind"]) for j in jobs] == [("10", "notebook"), ("11", "batch")]
+
+
+def test_node_stats_pushed_every_2s(live, monkeypatch):
+    """Node stats come on their own faster cadence; the queue keeps the slow one,
+    and the fast message reads only the stats file (no Slurm verbs)."""
+    monkeypatch.setattr("sdweb.live.poller.NODE_CACHE_S", 0.0)   # scaled with the intervals
+    live.state.live_interval_s = 0.6      # stands in for 5 s
+    live.state.live_node_interval_s = 0.1   # stands in for 2 s
+    _account(live, "amasha")
+    c = _client(live, "amasha")
+    nodes, clusters = [], []
+    with _ws(c) as ws:
+        while len(nodes) < 4:
+            msg = ws.receive_json()
+            if msg["type"] == "node":
+                nodes.append(msg)
+            elif msg["type"] == "cluster":
+                clusters.append(msg)
+    assert nodes[0]["node"] == {"gpu_util": 70, "live_stats": True, "stats_age_s": 1.5}
+    assert 1 <= len(clusters) <= 2
+    calls = live.state.agent.calls
+    assert calls.count("cluster.live_stats") >= 4
+    assert calls.count("cluster.queue") == len(clusters)

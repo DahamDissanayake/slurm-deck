@@ -16,6 +16,7 @@ from deckagent.verbs import verb
 from sdcore.slurmparse import (
     SQUEUE_FORMAT,
     NodeStats,
+    live_fields,
     merge_gpu_stats,
     parse_scontrol_node,
     parse_slurm_duration,
@@ -40,7 +41,9 @@ def node_stats(ctx: RequestContext) -> NodeStats | None:
                                                "--oneliner"])) if cfg.compute_node else None
     if node is not None:
         gpu_json, mtime = _stats_file(cfg.stats_file)
-        node = merge_gpu_stats(node, gpu_json, time.time(), mtime=mtime)
+        now = time.time()
+        node = merge_gpu_stats(node, gpu_json, now, mtime=mtime)
+        node.stats_age_s = None if mtime is None else round(max(now - mtime, 0.0), 1)
     return node
 
 
@@ -60,6 +63,16 @@ def status(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
             "pods_total": node.shard_total if node else 0,
             "pods_used": node.shard_alloc if node else 0,
             "partition_max_s": parse_slurm_duration(max_time)}
+
+
+@verb("cluster.live_stats", allow=ALL)
+def live_stats(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """Only the GPU stats file, no Slurm command: the cheap 2 s refresh of the
+    node's live fields. `fields` is None when the file is missing or stale."""
+    gpu_json, mtime = _stats_file(ctx.config.stats_file)
+    now = time.time()
+    return {"fields": live_fields(gpu_json, now, mtime=mtime),
+            "stats_age_s": None if mtime is None else round(max(now - mtime, 0.0), 1)}
 
 
 def _queue(ctx: RequestContext, *extra: str) -> list[Any]:

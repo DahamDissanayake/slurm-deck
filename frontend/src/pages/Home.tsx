@@ -2,7 +2,8 @@ import { useEffect } from "react";
 
 import { useLive } from "../api/live";
 import { Link, useLocation } from "../app/navigation";
-import { ClusterCard, ClusterTiles, HardwareCard, useStatus } from "../components/ClusterCards";
+import { ClusterCard, HardwarePanel, useStatus } from "../components/ClusterCards";
+import { ClusterNow } from "../components/ClusterNow";
 import { FolderIcon, JobsIcon, PlusIcon, ServerIcon } from "../components/icons";
 import { JobCard } from "../components/JobCard";
 import { buttonClass } from "../components/ui/Button";
@@ -24,7 +25,7 @@ export function Home() {
   const status = useStatus();
   const { hash } = useLocation();
 
-  // /usage/hardware and /usage/cluster land on their section of this page.
+  // /usage/hardware (#hardware) and /usage/cluster (#cluster-now) land on their section of this page.
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.();
   }, [hash]);
@@ -32,7 +33,7 @@ export function Home() {
   return (
     <div className="space-y-6">
       {cluster?.maintenance && <Notice>{cluster.maintenance}</Notice>}
-      <ClusterTiles cluster={cluster} />
+      <ClusterNow />
       <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
         {QUICK.map(({ href, label, icon, variant }) => (
           <Link key={href} href={href}
@@ -67,8 +68,8 @@ export function Home() {
           </Card>
         </div>
         <div className="space-y-6">
-          <div id="hardware" className="scroll-mt-20"><HardwareCard status={status} /></div>
-          <div id="cluster" className="scroll-mt-20"><ClusterCard status={status} cluster={cluster} /></div>
+          <div id="hardware" className="scroll-mt-20"><HardwarePanel cluster={cluster} /></div>
+          <div id="cluster" className="scroll-mt-20"><ClusterCard status={status} /></div>
         </div>
       </div>
     </div>

@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { App } from "../app/routes";
 
 import { mockFetch } from "../test/fetch";
 import { UsageAdmin } from "./admin/UsageAdmin";
@@ -23,6 +25,25 @@ describe("Usage", () => {
     expect(await screen.findByText("0.5")).toBeInTheDocument();
     expect(calls.map((c) => c.path)).toContain("/api/usage?days=7");
   });
+});
+
+describe("Usage tabs", () => {
+  it("has no Hardware stats or Cluster status tab", () => {
+    mockFetch({ "GET /api/usage?days=30": { body: { days: 30, pods_total: 8, gpu_hours: 0,
+      cpu_hours: 0, jobs_by_state: {} } } });
+    render(<Usage />);
+    expect(screen.queryByText("Hardware stats")).toBeNull();
+    expect(screen.queryByText("Cluster status")).toBeNull();
+  });
+
+  it.each([["/usage/hardware", "#hardware"], ["/usage/cluster", "#cluster-now"]])(
+    "redirects %s to the dashboard section", async (from, hash) => {
+      mockFetch({});
+      window.history.replaceState({}, "", from);
+      render(<App />);
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      expect(window.location.hash).toBe(hash);
+    });
 });
 
 describe("UsageAdmin", () => {
