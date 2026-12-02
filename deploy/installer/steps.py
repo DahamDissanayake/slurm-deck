@@ -125,7 +125,12 @@ def render(name: str, values: dict[str, Any]) -> str:
     empty = [i for i in ids if i not in OPTIONAL and not str(values.get(i, "")).strip()]
     if empty:
         raise InstallError(f"{name}: no value for {', '.join(sorted(empty))}")
-    return tmpl.substitute({i: values.get(i, "") for i in ids})
+    found = {i: values.get(i, "") for i in ids}
+    if name == "site.env.tmpl":
+        # site.env is sourced by bash scripts, so quote every value. systemd's
+        # EnvironmentFile= strips one layer of single quotes, so the units read it too.
+        found = {i: shlex.quote(str(v)) for i, v in found.items()}
+    return tmpl.substitute(found)
 
 
 # (key, prompt, default); no default means the answer is required.
