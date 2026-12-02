@@ -152,3 +152,28 @@ def test_agent_force_reinstalls_the_code(ctx):
     venv = "/opt/slurm-deck-web/agent-venv"
     assert any(f"{venv}/bin/pip install -q --force-reinstall --no-deps {repo}" in c for c in cmds)
     assert any(f"{venv}/bin/pip install -q {shlex.quote(repo + '[agent]')}" in c for c in cmds)
+
+
+def test_cli_check_upgrade_plans_the_commands_in_order(tmp_path, capsys):
+    from deploy.installer.__main__ import main
+
+    state = State(tmp_path / "s.json")
+    state.data["answers"] = {**dict(ANSWERS, timezone="UTC"),
+                             **{k: d or "x" for k, _, d in steps.SITE_FIELDS}, **ANSWERS}
+    state.data["done"] = [n for n, _ in steps.STEPS]
+    state.save()
+    assert main(["--check", "--upgrade", "--state", str(tmp_path / "s.json")]) == 0
+    out = capsys.readouterr().out
+    planned = out.split("Planned commands (nothing was run):", 1)[1].strip().splitlines()
+
+    def first(needle: str) -> int:
+        return next(i for i, c in enumerate(planned) if needle in c)
+
+    order = [first("status --porcelain"), first("--force-reinstall"),
+             first("restart sd-db-firewall"), first("enable --now sd-backup.timer"),
+             first("docker compose build && "),
+             first("docker inspect"), first("builder prune"),
+             first("/etc/slurm-deck-web/deployed.new")]
+    assert order == sorted(order) and len(set(order)) == len(order)
+    assert order[0] == 0
+    assert "harden" not in "\n".join(planned) and "--apply" not in "\n".join(planned)
