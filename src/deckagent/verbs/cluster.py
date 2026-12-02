@@ -42,6 +42,12 @@ def node_stats(ctx: RequestContext) -> NodeStats | None:
     return node
 
 
+@verb("ping", allow=ALL, session=False)
+def ping(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
+    """Liveness for the web health check: no session, no side effects, no audit."""
+    return {"ok": True}
+
+
 @verb("cluster.status", allow=ALL)
 def status(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, Any]:
     cfg = ctx.config
