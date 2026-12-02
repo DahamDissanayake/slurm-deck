@@ -94,3 +94,12 @@ def test_build_inputs_are_pinned():
     assert pins
     for line in pins:
         assert re.match(r"^[A-Za-z0-9_.\-\[\]]+==[^=\s]+$", line), line
+
+
+def test_every_service_caps_logs():
+    services = _services()
+    assert set(services) == {"db", "migrate", "web", "worker", "caddy"}
+    for name, svc in services.items():
+        logging = svc.get("logging")
+        assert logging == {"driver": "json-file",
+                           "options": {"max-size": "10m", "max-file": "3"}}, name

@@ -12,6 +12,12 @@
 # No service mounts /shared, munge, /etc/shadow or the Docker socket: all
 # privileged work goes through deck-agent's socket.
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
   image: slurm-deck-web:local
   build:
@@ -30,6 +36,7 @@ x-app: &app
   security_opt:
     - no-new-privileges:true
   restart: unless-stopped
+  logging: *logging
 
 services:
   db:
@@ -52,6 +59,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    logging: *logging
     restart: unless-stopped
 
   migrate:
@@ -110,6 +118,7 @@ services:
     cap_add: [NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
+    logging: *logging
     depends_on:
       web:
         condition: service_healthy   # up only once /api/health passes

@@ -188,6 +188,20 @@ def preflight(ctx: Ctx) -> None:
             raise InstallError(f"preflight: need {what}" + (" (--accept-small to go on)" if soft else ""))
 
 
+JOURNAL_CONF = "/etc/systemd/journald.conf.d/slurm-deck.conf"
+JOURNAL_CAP = "[Journal]\nSystemMaxUse=500M\n"
+BUILDER_PRUNE = "docker builder prune -f"
+
+
+def log_limits(ctx: Ctx) -> None:
+    """Cap the systemd journal; journald restarts only when the drop-in changes."""
+    ctx.login.run("install -d -m 0755 /etc/systemd/journald.conf.d")
+    if ctx.login.run(f"cat {JOURNAL_CONF}", check=False).stdout == JOURNAL_CAP:
+        return
+    ctx.login.write(JOURNAL_CONF, JOURNAL_CAP)
+    ctx.login.run("systemctl restart systemd-journald")
+
+
 def site_values(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
     answers = {**ctx.state.data["answers"], **(given or {})}
     for key, prompt, default in SITE_FIELDS:
@@ -437,6 +451,7 @@ def web_stack(ctx: Ctx) -> None:
         raise InstallError(f"web_stack: creating the first admin failed:\n{r.stdout.strip()}")
     if not ctx.check:
         ctx.log(r.stdout.strip())
+    ctx.login.run(BUILDER_PRUNE)
 
 
 def backups(ctx: Ctx) -> None:
@@ -548,7 +563,8 @@ def summary(ctx: Ctx) -> None:
 
 
 STEPS: list[tuple[str, Callable[[Ctx], Any]]] = [
-    ("preflight", preflight), ("site_values", site_values), ("accounts_login", accounts_login),
+    ("preflight", preflight), ("log_limits", log_limits), ("site_values", site_values),
+    ("accounts_login", accounts_login),
     ("gpuhost_bootstrap", gpuhost_bootstrap), ("jupyter_env", jupyter_env),
     ("slurm_assoc", slurm_assoc),
     ("secrets", secrets_step), ("agent", agent), ("db_firewall", db_firewall),
@@ -559,7 +575,7 @@ STEPS: list[tuple[str, Callable[[Ctx], Any]]] = [
 
 # Idempotent steps that run every time, so a fixed installer reaches an
 # existing install: accounts and groups, and the config files from saved answers.
-ALWAYS = frozenset({"accounts_login", "secrets"})
+ALWAYS = frozenset({"accounts_login", "secrets", "log_limits"})
 
 
 def _run_step(ctx: Ctx, name: str, step: Callable[..., Any], given: dict[str, Any] | None) -> None:
@@ -601,7 +617,7 @@ def web_upgrade(ctx: Ctx) -> None:
     else:
         ctx.login.run(f"{compose} ps -q web | xargs docker inspect --format "
                       "'{{.State.Health.Status}}'")
-    ctx.login.run("docker builder prune -f")
+    ctx.login.run(BUILDER_PRUNE)
 
 
 UPGRADE_SKIPPED = frozenset({"harden", "summary"})   # harden is the cutover's, never an upgrade's
