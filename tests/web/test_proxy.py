@@ -23,7 +23,10 @@ from starlette.websockets import WebSocketDisconnect as Disconnect
 from sdweb.agent import AgentCallError
 from sdweb.models import AuditEvent, Job
 
-pytestmark = pytest.mark.pg
+pytestmark = [
+    pytest.mark.pg,
+    pytest.mark.filterwarnings("error:remove second argument of ws_handler:DeprecationWarning"),
+]
 
 APP = "https://deck.x.org"                 # SD_PUBLIC_HOSTNAME in the test settings
 S = "https://sessions.deck.x.org"          # the default session hostname
