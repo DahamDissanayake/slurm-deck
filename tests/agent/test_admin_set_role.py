@@ -45,8 +45,9 @@ def test_promote_then_demote_edits_the_file_and_keeps_the_rest(agent, admins):
 def test_every_change_is_audited(agent, admins):
     _set(agent, "kasun", "admin")
     lines = [json.loads(x) for x in (agent.dir / "audit").read_text().splitlines()]
-    assert [(e["verb"], e["target"], e["result"]) for e in lines] == [
-        ("admin.set_role", "kasun", "ok")]
+    # The server writes one line per request; the verb adds one with the role.
+    mine = [e for e in lines if e["verb"] == "admin.set_role" and e.get("target") == "kasun"]
+    assert any(e["result"] == "ok" and e["detail"].get("role") == "admin" for e in mine)
 
 
 def test_a_failed_write_leaves_the_file_unchanged_and_no_temp_file(agent, admins, monkeypatch):
@@ -61,8 +62,9 @@ def test_a_failed_write_leaves_the_file_unchanged_and_no_temp_file(agent, admins
     assert (e.code, e.status) == ("admins_file_failed", 502)
     assert admins.read_text() == before
     assert not [p for p in agent.dir.iterdir() if ".tmp." in p.name]
-    last = json.loads((agent.dir / "audit").read_text().splitlines()[-1])
-    assert last["result"] == "failed"
+    lines = [json.loads(x) for x in (agent.dir / "audit").read_text().splitlines()]
+    assert any(e["verb"] == "admin.set_role" and e["result"] == "failed"
+               and "disk full" in e["detail"].get("error", "") for e in lines)
 
 
 @pytest.mark.parametrize("as_", ["user:amasha", "worker"])

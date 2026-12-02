@@ -27,7 +27,7 @@ def slow_du(usage, monkeypatch):  # noqa: F811
     gate.set()
 
 
-def _wait(usage, **payload):
+def _wait(usage, **payload):  # noqa: F811
     for _ in range(200):
         r = usage.call("admin.disk_usage", payload, as_=ADMIN)
         if not r["measuring"]:
@@ -69,7 +69,7 @@ def test_refresh_waits_a_minute_but_a_failed_run_retries_at_once(slow_du, monkey
     assert len(slow_du.started) == 4
 
 
-def test_an_error_is_reported_and_retry_runs_again(usage, monkeypatch):
+def test_an_error_is_reported_and_retry_runs_again(usage, monkeypatch):  # noqa: F811
     from deckagent.verbs import usage as usage_mod
 
     calls = []

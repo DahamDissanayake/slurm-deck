@@ -58,5 +58,6 @@ def wrap(*, cluster: str, heading: str, paragraphs: list[str],
         f"font:600 18px/1 'SFMono-Regular',Menlo,Consolas,monospace;color:{ACCENT}\">"
         f'&gt;_ {cluster}</td></tr>'
         f'<tr><td style="padding:28px">{body}</td></tr>'
-        f'<tr><td style="padding:16px 28px 24px 28px;border-top:1px solid #E3E7EE">{footer}</td></tr>'
+        '<tr><td style="padding:16px 28px 24px 28px;border-top:1px solid #E3E7EE">'
+        f"{footer}</td></tr>"
         '</table></td></tr></table></body></html>')

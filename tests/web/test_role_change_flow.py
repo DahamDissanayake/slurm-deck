@@ -41,7 +41,8 @@ def test_promote_then_demote(flow):
     c = _client(app, "dinuka")
     r = c.patch(f"/api/admin/accounts/{ids['amasha']}/role", json={"role": "admin"})
     assert r.status_code == 200 and r.json()["role"] == "admin" and _role(app, "amasha") == "admin"
-    assert c.patch(f"/api/admin/accounts/{ids['amasha']}/role", json={"role": "user"}).status_code == 200
+    r = c.patch(f"/api/admin/accounts/{ids['amasha']}/role", json={"role": "user"})
+    assert r.status_code == 200
     assert _role(app, "amasha") == "user"
     assert [c[1] for c in agent.calls if c[0] == "admin.set_role"] == [
         {"username": "amasha", "role": "admin"}, {"username": "amasha", "role": "user"}]
@@ -57,7 +58,8 @@ def test_self_is_refused_and_an_unknown_account_is_not_found(flow):
     r = c.patch(f"/api/admin/accounts/{ids['dinuka']}/role", json={"role": "user"})
     assert r.status_code == 409 and r.json()["error"] == "self" and _role(app, "dinuka") == "admin"
     assert c.patch("/api/admin/accounts/999/role", json={"role": "admin"}).status_code == 404
-    assert c.patch(f"/api/admin/accounts/{ids['amasha']}/role", json={"role": "root"}).status_code == 422
+    r = c.patch(f"/api/admin/accounts/{ids['amasha']}/role", json={"role": "root"})
+    assert r.status_code == 422
     assert not agent.calls
 
 
@@ -90,7 +92,8 @@ def test_an_agent_failure_leaves_both_sides_unchanged(flow):
 def test_non_admins_and_view_as_get_403(flow):
     app, agent, ids = flow
     u = _client(app, "amasha")
-    assert u.patch(f"/api/admin/accounts/{ids['hassan']}/role", json={"role": "admin"}).status_code == 403
+    r = u.patch(f"/api/admin/accounts/{ids['hassan']}/role", json={"role": "admin"})
+    assert r.status_code == 403
     c = _client(app, "dinuka")
     assert c.post(f"/api/admin/view-as/{ids['amasha']}").status_code == 200
     r = c.patch(f"/api/admin/accounts/{ids['hassan']}/role", json={"role": "admin"})
