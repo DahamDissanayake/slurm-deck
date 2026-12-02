@@ -23,7 +23,10 @@ from starlette.websockets import WebSocketDisconnect as Disconnect
 from sdweb.agent import AgentCallError
 from sdweb.models import AuditEvent, Job
 
-pytestmark = pytest.mark.pg
+pytestmark = [
+    pytest.mark.pg,
+    pytest.mark.filterwarnings("error:remove second argument of ws_handler:DeprecationWarning"),
+]
 
 APP = "https://deck.x.org"                 # SD_PUBLIC_HOSTNAME in the test settings
 S = "https://sessions.deck.x.org"          # the default session hostname
@@ -89,7 +92,7 @@ class Upstream:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port,
-                                                    log_level="error", ws="websockets"))
+                                                    log_level="error", ws="websockets-sansio"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         while not self.server.started:
