@@ -426,13 +426,19 @@ def web_stack(ctx: Ctx) -> None:
 
 
 def backups(ctx: Ctx) -> None:
-    """The nightly backup: a timer that runs deploy/cluster/sd-backup.sh as the admin account."""
+    """The nightly backup: a timer that runs deploy/cluster/sd-backup.sh as root in a sandbox."""
     a, systemd = ctx.answers, ctx.repo / "deploy/systemd"
     unit = (systemd / "sd-backup.service").read_text().replace("@REPO@", str(ctx.repo))
     timer = (systemd / "sd-backup.timer").read_text().replace("@CLUSTER_TZ@", a["timezone"])
-    ctx.login.run(f"install -d -m 0700 -o {shlex.quote(a['admin_unix_user'])} /var/backups/slurm-deck")
-    ctx.login.write("/etc/systemd/system/sd-backup.service",
-                    unit.replace("User=slurmadmin", f"User={a['admin_unix_user']}"))
+    shared = f"{a['nfs_root'].rstrip('/')}/.admin-backups"
+    ctx.login.run("install -d -m 0700 -o root /var/backups/slurm-deck")
+    # The sandbox only lets the unit write its folder, so the optional shared copy (admin-only,
+    # BACKUP_COPY_TO_SHARED=1 in backup.env) needs its folder created and listed here.
+    ctx.login.run(f"install -d -m 0700 -o root {shlex.quote(shared)}")
+    ctx.login.write("/etc/systemd/system/sd-backup.service", unit)
+    ctx.login.run("install -d /etc/systemd/system/sd-backup.service.d")
+    ctx.login.write("/etc/systemd/system/sd-backup.service.d/nfs.conf",
+                    f"[Service]\nReadWritePaths={shared}\n")
     ctx.login.write("/etc/systemd/system/sd-backup.timer", timer)
     ctx.login.run("systemctl daemon-reload && systemctl enable --now sd-backup.timer")
 

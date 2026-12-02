@@ -1,7 +1,7 @@
 # Restoring a Slurm Deck backup
 
 The nightly backup (`sd-backup.timer`, 02:30 in the cluster's timezone) writes two private
-files per night to `/var/backups/slurm-deck/`, owned by `slurmadmin`, mode 0600:
+files per night to `/var/backups/slurm-deck/`, owned by root, mode 0600 in a 0700 folder:
 
 - `sd-<YYYYmmdd>.dump`: the database, a `pg_dump -Fc` archive
 - `sd-<YYYYmmdd>-config.tar.gz`: the `*.env` files and `install-state.json` from
@@ -13,7 +13,12 @@ It keeps the newest 14 (`BACKUP_KEEP`). With `BACKUP_COPY_TO_SHARED=1` in
 are the users' files, and the web app never deletes them.
 
 Check that it ran: `systemctl list-timers sd-backup.timer` and `journalctl -u sd-backup.service`.
-Run one now: `sudo systemctl start sd-backup.service`.
+The unit runs as root under a systemd sandbox (`ProtectSystem=strict`, `ProtectHome=read-only`,
+`NoNewPrivileges`), because only root can reach the Docker socket and no account is in the
+`docker` group. It can write only `/var/backups/slurm-deck` and, via
+`sd-backup.service.d/nfs.conf`, `$NFS_ROOT/.admin-backups`.
+Run one now: `sudo systemctl start sd-backup.service`, then check
+`systemctl show sd-backup.service -p Result` (it should say `success`).
 
 ## Restore the database
 
