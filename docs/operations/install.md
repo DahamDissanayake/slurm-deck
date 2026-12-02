@@ -13,6 +13,10 @@ failure the same command resumes at the step that failed. The `accounts_login` a
 `secrets` steps run on every run, so a newer installer rewrites the config files of an
 existing install from the saved answers.
 
+To bring an installed node to a newer commit, use `./install.sh --upgrade` instead; a
+plain rerun skips the steps already done and so never reinstalls the code. See
+[upgrade.md](upgrade.md).
+
 ## Before you start
 
 - Python 3.11 or newer with venv support. On Ubuntu that is the `python3-venv` package;

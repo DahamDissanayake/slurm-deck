@@ -1,10 +1,11 @@
 """python3 -m deploy.installer [--check] [--resume] [--answers FILE] [--accept-small]
-                              [--apply-hardening]
+                              [--apply-hardening] [--upgrade]
 
 Installs Slurm Deck on the login node. Progress is kept in
 /etc/slurm-deck-web/install-state.json, so after a failure the same command
 resumes at the step that failed (--resume says so, and is the default).
---check lists what would run and runs nothing."""
+--check lists what would run and runs nothing. --upgrade brings an installed node
+to the checked-out commit (docs/operations/upgrade.md)."""
 
 from __future__ import annotations
 
@@ -26,6 +27,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="go on when the login node is below 4 vCPUs, 12 GB RAM or has no swap")
     ap.add_argument("--apply-hardening", action="store_true",
                     help="apply the cluster hardening after its --check, without asking")
+    ap.add_argument("--upgrade", action="store_true",
+                    help="reinstall the code of an installed node: agent, firewall, backups, web")
     ap.add_argument("--state", default=DEFAULT_PATH, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
 
@@ -41,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         ctx.login = steps.Dry(login, ctx.planned)
     try:
-        steps.run_all(ctx, given)
+        (steps.run_upgrade if args.upgrade else steps.run_all)(ctx, given)
     except steps.InstallError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
