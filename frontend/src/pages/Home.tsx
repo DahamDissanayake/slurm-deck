@@ -24,7 +24,7 @@ export function Home() {
   const status = useStatus();
   const { hash } = useLocation();
 
-  // /usage/hardware and /usage/cluster land on their section of this page.
+  // /usage/hardware (#hardware) and /usage/cluster (#cluster-now) land on their section of this page.
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.();
   }, [hash]);
