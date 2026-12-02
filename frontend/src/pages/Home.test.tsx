@@ -39,7 +39,7 @@ describe("Home hardware panel", () => {
     expect(within(card).getByText("180 W")).toBeInTheDocument();
     expect(within(card).getByRole("meter", { name: "GPU memory" })).toHaveAttribute("aria-valuenow", "8192");
     expect(card.parentElement).toHaveAttribute("id", "hardware");
-    expect(calls.length).toBeGreaterThan(0);   // the Cluster card still polls; Hardware does not
+    expect(calls.length).toBeGreaterThan(0);   // the Health card polls; Hardware does not
   });
 
   it("shows a skeleton until the cluster reports, and Not reporting without live stats", () => {
@@ -55,11 +55,11 @@ describe("Home hardware panel", () => {
   });
 });
 
-describe("Home cluster card", () => {
+describe("Home health", () => {
   it("shows an error with Retry when the status can't be loaded, and reloads on Retry", async () => {
     const calls = mockFetch({});
     render(<Home />);
-    const card = screen.getByRole("region", { name: "Cluster" });
+    const card = screen.getByRole("region", { name: "Health" });
     fireEvent.click(await within(card).findByRole("button", { name: "Retry" }));
     await vi.waitFor(() => expect(calls.filter((c) => c.path === "/api/cluster/status").length).toBeGreaterThan(1));
   });
@@ -67,56 +67,54 @@ describe("Home cluster card", () => {
   it("lists health checks as badges, with who is running in Cluster now", async () => {
     mockFetch({ "GET /api/cluster/status": status({ ...NODE, live_stats: false }) });
     render(<Home />);
-    const cluster = screen.getByRole("region", { name: "Cluster" });
-    const row = async (label: string) => (await within(cluster).findByText(label)).closest("li") as HTMLElement;
+    const health = screen.getByRole("region", { name: "Health" });
+    const row = async (label: string) => (await within(health).findByText(label)).closest("li") as HTMLElement;
     expect(await row("Scheduler")).toHaveTextContent("Ready");
     expect(await row("Live stats")).toHaveTextContent("Stale");
-    expect(within(cluster).queryByText("amasha")).not.toBeInTheDocument();
+    expect(within(health).queryByText("amasha")).not.toBeInTheDocument();
     const now = screen.getByRole("region", { name: "Cluster now" });
-    expect(within(now).getByText("5 of 8 pods free · 0 queued".replace("0 queued", "1 queued"))).toBeInTheDocument();
+    expect(within(now).getByText("5 of 8 pods free · 1 queued")).toBeInTheDocument();
   });
 });
 
-describe("Home my jobs", () => {
-  it("shows each job with a status badge and icon actions", () => {
+describe("Home layout", () => {
+  it("shows Cluster now, the jobs panel with its switch and filters, Health and New job", () => {
     mockFetch({ "GET /api/cluster/status": status(NODE) });
     render(<Home />);
-    const jobs = screen.getByRole("region", { name: "My jobs" });
-    expect(within(jobs).getByText("Running")).toBeInTheDocument();
-    expect(within(jobs).getByRole("link", { name: "Logs" })).toHaveAttribute("href", "/jobs/512");
-    expect(within(jobs).getByRole("button", { name: "Extend time" })).toBeInTheDocument();
-    expect(within(jobs).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    expect(within(jobs).getByRole("link", { name: "Rerun" })).toHaveAttribute("href", "/new?rerun=512");
+    expect(screen.getByRole("region", { name: "Cluster now" })).toBeInTheDocument();
+    const jobs = screen.getByRole("region", { name: "Jobs" });
+    expect(jobs.parentElement).toHaveAttribute("id", "jobs");
+    expect(jobs.parentElement?.className).toContain("lg:col-span-2");
+    expect(within(jobs).getAllByRole("radio").map((r) => r.textContent))
+      .toEqual(["Mine", "Everyone", "All", "Running", "Pending", "Finished"]);
+    expect(within(jobs).getByRole("link", { name: "New job" })).toHaveAttribute("href", "/new");
+    expect(screen.getByRole("region", { name: "Health" })).toBeInTheDocument();
+    expect(document.getElementById("notify")).not.toBeNull();
   });
 
-  it("offers to start a job when there are none, and skeletons while loading", () => {
+  it("shows each hardware metric once", () => {
     mockFetch({ "GET /api/cluster/status": status(NODE) });
-    live.value = { ...live.value, jobs: [] };
-    const { unmount } = render(<Home />);
-    expect(screen.getByText("No jobs yet")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "My jobs" })).getByRole("link", { name: "Start a job" }))
-      .toHaveAttribute("href", "/new");
-    unmount();
-    live.value = { ...live.value, jobs: null };
     render(<Home />);
-    expect(screen.getByRole("status", { name: "Loading your jobs" })).toBeInTheDocument();
+    for (const label of ["GPU", "GPU memory", "CPU", "RAM", "GPU temperature", "GPU power"]) {
+      expect(screen.getAllByText(label).length).toBe(1);
+    }
   });
 
-  it("shows expiry warnings and maintenance as notices", () => {
+  it("uses no tinted soft background on status badges", () => {
     mockFetch({ "GET /api/cluster/status": status(NODE) });
-    live.value = { ...live.value, banners: [{ job_id: "512", minutes_left: 10 }],
-                   cluster: { ...live.value.cluster!, maintenance: "Disk swap tonight" } };
-    render(<Home />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Job 512 ends in 10 minutes");
-    expect(screen.getByText("Disk swap tonight")).toBeInTheDocument();
+    const { container } = render(<Home />);
+    const badges = [...container.querySelectorAll("[title]")].filter((e) => /^[A-Z_]+$/.test(e.getAttribute("title") ?? ""));
+    expect(badges.length).toBeGreaterThan(0);
+    for (const b of badges) expect(b.className).not.toMatch(/bg-\w+-soft/);
   });
 
-  it("has quick actions", () => {
+  it("links to files and services, and shows maintenance as a notice", () => {
     mockFetch({ "GET /api/cluster/status": status(NODE) });
+    live.value = { ...live.value, cluster: { ...live.value.cluster!, maintenance: "Disk swap tonight" } };
     render(<Home />);
-    const quick = screen.getByRole("navigation", { name: "Quick actions" });
-    expect(within(quick).getByRole("link", { name: "New job" })).toHaveAttribute("href", "/new");
+    const quick = screen.getByRole("navigation", { name: "Quick links" });
     expect(within(quick).getByRole("link", { name: "Upload files" })).toHaveAttribute("href", "/files");
     expect(within(quick).getByRole("link", { name: "Notebooks and services" })).toHaveAttribute("href", "/services");
+    expect(screen.getByText("Disk swap tonight")).toBeInTheDocument();
   });
 });

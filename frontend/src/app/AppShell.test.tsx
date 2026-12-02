@@ -20,7 +20,7 @@ const live = vi.hoisted(() => ({
 }));
 vi.mock("../api/live", () => ({ useLive: () => live.value }));
 
-const USER_NAV = ["Dashboard", "New job", "Jobs", "Files", "Environments", "Models", "Services", "Usage", "Notify"];
+const USER_NAV = ["Dashboard", "Files", "Environments", "Models", "Services", "Usage"];
 
 const cluster = (over: Partial<NonNullable<Live["cluster"]>> = {}) => ({
   node: null, pods_total: 8, pods_used: 3, queue: [], disk: null, maintenance: null, ...over,
@@ -61,8 +61,7 @@ describe("icon rail", () => {
     window.history.pushState({}, "", "/jobs/42");
     await shell();
     const rail = screen.getByRole("navigation", { name: "Main" });
-    expect(within(rail).getByRole("link", { name: "Jobs" })).toHaveAttribute("aria-current", "page");
-    expect(within(rail).getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
+    expect(within(rail).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
   });
 
   it("shows a tooltip with the label while collapsed", async () => {
@@ -123,9 +122,9 @@ describe("top bar", () => {
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
 
     act(() => { window.history.pushState({}, "", "/jobs/42"); window.dispatchEvent(new PopStateEvent("popstate")); });
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Jobs");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Dashboard");
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(crumbs).getByRole("link", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
+    expect(within(crumbs).getByRole("link", { name: "Jobs" })).toHaveAttribute("href", "/#jobs");
     expect(within(crumbs).getByText("42")).toHaveAttribute("aria-current", "page");
 
     act(() => { window.history.pushState({}, "", "/files/data"); window.dispatchEvent(new PopStateEvent("popstate")); });

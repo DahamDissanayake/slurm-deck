@@ -47,6 +47,15 @@ describe("ClusterNow", () => {
     expect(screen.getByText(/yenuli \(2 pods, waiting 4m\)/)).toBeInTheDocument();
   });
 
+  it("shows the current subscription and removes it", async () => {
+    notify.notify.mockResolvedValue({ wanted_pods: 2 });
+    notify.stopNotify.mockResolvedValue({});
+    render(<ClusterNow />);
+    expect(await screen.findByText(/when 2 pods are free/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(notify.stopNotify).toHaveBeenCalled());
+  });
+
   it("subscribes with the chosen number of pods", async () => {
     render(<ClusterNow />);
     const input = await screen.findByLabelText("Pods wanted");

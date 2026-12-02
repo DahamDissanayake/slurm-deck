@@ -4,27 +4,27 @@ import { ApiError } from "../api/client";
 import { isLive, jobs as api, type QueueJob, stateLabel } from "../api/jobs";
 import { useLive } from "../api/live";
 import { Link } from "../app/navigation";
-import { ExtendDialog } from "../components/ExtendDialog";
-import { ClockIcon, FileTextIcon, GpuIcon, JobsIcon, PlusIcon, RefreshIcon, XIcon } from "../components/icons";
-import { Chip } from "../components/JobCard";
-import { buttonClass } from "../components/ui/Button";
-import { Card } from "../components/ui/Card";
-import { cx } from "../components/ui/cx";
-import { EmptyState } from "../components/ui/EmptyState";
-import { ErrorState } from "../components/ui/ErrorState";
-import { IconLink } from "../components/ui/IconLink";
-import { Menu } from "../components/ui/Menu";
-import { SegmentedControl } from "../components/ui/SegmentedControl";
-import { Skeleton } from "../components/ui/Skeleton";
-import { StatusBadge } from "../components/ui/StatusBadge";
-import { useToast } from "../components/ui/Toast";
+import { ExtendDialog } from "./ExtendDialog";
+import { ClockIcon, FileTextIcon, GpuIcon, JobsIcon, PlusIcon, RefreshIcon, XIcon } from "./icons";
+import { Chip, JobCard } from "./JobCard";
+import { buttonClass } from "./ui/Button";
+import { Card } from "./ui/Card";
+import { EmptyState } from "./ui/EmptyState";
+import { ErrorState } from "./ui/ErrorState";
+import { IconLink } from "./ui/IconLink";
+import { Menu } from "./ui/Menu";
+import { Notice } from "./ui/Notice";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { Skeleton } from "./ui/Skeleton";
+import { StatusBadge } from "./ui/StatusBadge";
+import { useToast } from "./ui/Toast";
 
 type Filter = "all" | "running" | "pending" | "finished";
 type Scope = "everyone" | "mine";
 
 const FILTERS = [{ value: "all", label: "All" }, { value: "running", label: "Running" },
                  { value: "pending", label: "Pending" }, { value: "finished", label: "Finished" }] as const;
-const SCOPES = [{ value: "everyone", label: "Everyone" }, { value: "mine", label: "Mine" }] as const;
+const SCOPES = [{ value: "mine", label: "Mine" }, { value: "everyone", label: "Everyone" }] as const;
 const OUTCOMES = ["", "COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "OUT_OF_MEMORY"];
 const select = "h-8 rounded-md border border-border bg-surface px-2 text-md text-text";
 
@@ -136,30 +136,43 @@ function Finished() {
   );
 }
 
-/** Jobs: the whole queue (other people's job names hidden), my live jobs, and my finished ones. */
-export function Jobs() {
+/** Jobs: mine as cards (with expiry warnings) or the whole queue as rows, plus my finished ones. */
+export function JobsPanel() {
   const [filter, setFilter] = useState<Filter>("all");
-  const [scope, setScope] = useState<Scope>("everyone");
-  const { cluster, jobs } = useLive();
+  const [scope, setScope] = useState<Scope>("mine");
+  const { cluster, jobs, banners } = useLive();
   const mineIds = new Set((jobs ?? []).map((j) => j.job_id));
   const source = scope === "mine" ? jobs : cluster?.queue ?? null;
   const rows = (source ?? []).filter((j) => matches(filter, j.state));
+  const state = filter === "all" ? "running or waiting" : "in this state";
 
   return (
-    <Card>
+    <Card title="Jobs" icon={<JobsIcon />}
+          actions={<Link href="/new" className={buttonClass({ size: "sm", pill: true })}>New job</Link>}>
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <SegmentedControl label="Filter jobs" options={[...FILTERS]} value={filter} onChange={setFilter} />
         {filter !== "finished" && (
           <SegmentedControl label="Whose jobs" options={[...SCOPES]} value={scope} onChange={setScope} />
         )}
-        <Link href="/new" className={cx(buttonClass({ size: "sm", pill: true }), "ml-auto")}>
-          New job
-        </Link>
+        <SegmentedControl label="Filter jobs" options={[...FILTERS]} value={filter} onChange={setFilter} />
       </div>
+      {filter !== "finished" && scope === "mine" && banners.length > 0 && (
+        <div className="mb-4 space-y-2">
+          {banners.map((b) => (
+            <Notice key={b.job_id} alert>
+              Job {b.job_id} ends in {b.minutes_left ?? "a few"} minutes. Extend it from its card.
+            </Notice>
+          ))}
+        </div>
+      )}
       {filter === "finished" ? <Finished />
-        : source === null ? <Skeleton variant="row" count={4} label="Loading jobs" />
-          : <List rows={rows} mineIds={mineIds}
-                  empty={filter === "all" ? "Nothing is running or waiting right now." : "No jobs in this state right now."} />}
+        : source === null ? <Skeleton variant="row" count={3} label="Loading jobs" />
+          : scope === "mine" && rows.length > 0 ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {rows.map((j) => <JobCard key={j.job_id} job={j} />)}
+            </div>
+          ) : <List rows={rows} mineIds={mineIds}
+                    empty={scope === "mine" ? `You have no jobs ${state} right now.`
+                      : `Nothing is ${state} right now.`} />}
     </Card>
   );
 }
