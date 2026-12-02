@@ -33,6 +33,21 @@ def test_unknown_app_paths_get_index(tmp_path):
     assert r.status_code == 200 and r.text == "<html>app</html>"
 
 
+def test_favicon_served_as_svg(tmp_path):
+    (tmp_path / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    c = _app(tmp_path)
+    r = c.get("/favicon.svg")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("image/svg+xml")
+
+
+def test_missing_file_paths_are_404_not_index(tmp_path):
+    c = _app(tmp_path)
+    r = c.get("/favicon.ico")
+    assert r.status_code == 404 and "app" not in r.text
+    assert c.get("/assets/missing.js").status_code == 404
+
+
 def test_api_routes_win_and_unknown_api_paths_are_404(tmp_path):
     c = _app(tmp_path)
     assert c.get("/api/ping").json() == {"ok": True}
