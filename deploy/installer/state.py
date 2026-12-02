@@ -23,7 +23,8 @@ class State:
         return step in self.data["done"]
 
     def mark(self, step: str) -> None:
-        self.data["done"].append(step)
+        if step not in self.data["done"]:
+            self.data["done"].append(step)
         self.save()
 
     def save(self) -> None:

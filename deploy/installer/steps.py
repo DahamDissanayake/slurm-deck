@@ -13,6 +13,8 @@ import secrets
 import shlex
 import subprocess
 import sys
+import time
+from datetime import UTC, datetime
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -99,6 +101,9 @@ class Ctx:
     apply_hardening: bool = False
     planned: list[str] = field(default_factory=list)
     log: Callable[[str], None] = print
+    health_timeout: float = 180.0
+    health_interval: float = 3.0
+    sleep: Callable[[float], None] = time.sleep
 
     @property
     def answers(self) -> dict[str, Any]:
@@ -390,6 +395,10 @@ def agent(ctx: Ctx) -> None:
     ctx.login.run(f"install -d -o {shlex.quote(admin)} /opt/slurm-deck-web")
     # No bin/pip means a venv made without python3-venv: make it again.
     ctx.login.run(f"[ -x {venv}/bin/pip ] || {{ rm -rf {venv}; python3 -m venv {venv}; }}")
+    # The version string stays the same between commits, so pip alone would keep the old
+    # code: force the package itself in again, then make sure its dependencies are there.
+    repo = shlex.quote(str(ctx.repo))
+    ctx.login.run(f"{venv}/bin/pip install -q --force-reinstall --no-deps {repo}")
     ctx.login.run(f"{venv}/bin/pip install -q {shlex.quote(str(ctx.repo) + '[agent]')}")
     ctx.login.write("/etc/systemd/system/deck-agent.service",
                     (ctx.repo / "deploy/systemd/deck-agent.service").read_text())
@@ -553,17 +562,73 @@ STEPS: list[tuple[str, Callable[[Ctx], Any]]] = [
 ALWAYS = frozenset({"accounts_login", "secrets"})
 
 
+def _run_step(ctx: Ctx, name: str, step: Callable[..., Any], given: dict[str, Any] | None) -> None:
+    ctx.log(f"==> {name}")
+    try:
+        finished = step(ctx, given) if step in (site_values, secrets_step) else step(ctx)
+    except InstallError:
+        ctx.log(f"{name} failed; fix the cause and run the installer again to resume")
+        raise
+    if finished is not False and not ctx.check:
+        ctx.state.mark(name)
+
+
 def run_all(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
     """Run the steps not yet done (and the ALWAYS ones), stopping at the first that fails."""
     for name, step in STEPS:
         if ctx.state.done(name) and name not in ALWAYS:
             ctx.log(f"{name}: done already")
             continue
-        ctx.log(f"==> {name}")
-        try:
-            finished = step(ctx, given) if step in (site_values, secrets_step) else step(ctx)
-        except InstallError:
-            ctx.log(f"{name} failed; fix the cause and run the installer again to resume")
-            raise
-        if finished is not False and not ctx.check:
-            ctx.state.mark(name)
+        _run_step(ctx, name, step, given)
+
+
+def web_upgrade(ctx: Ctx) -> None:
+    """Rebuild the web image and bring the stack up (which migrates), then wait for health."""
+    compose = f"cd {shlex.quote(str(ctx.repo / 'deploy'))} && docker compose"
+    ctx.login.run(f"{compose} build && {compose} up -d")   # `up` runs the migration first
+    if not ctx.check:
+        deadline = time.monotonic() + ctx.health_timeout
+        while True:
+            status = ctx.login.run(
+                f"{compose} ps -q web | xargs docker inspect --format '{{{{.State.Health.Status}}}}'",
+                check=False).stdout.strip()
+            if status == "healthy":
+                break
+            if time.monotonic() >= deadline:
+                raise InstallError(f"web_upgrade: the web container is not healthy after "
+                                   f"{ctx.health_timeout:.0f} s (last status: {status or 'none'})")
+            ctx.sleep(ctx.health_interval)
+    else:
+        ctx.login.run(f"{compose} ps -q web | xargs docker inspect --format "
+                      "'{{.State.Health.Status}}'")
+    ctx.login.run("docker builder prune -f")
+
+
+UPGRADE_SKIPPED = frozenset({"harden", "summary"})   # harden is the cutover's, never an upgrade's
+
+
+def run_upgrade(ctx: Ctx, given: dict[str, Any] | None = None) -> None:
+    """Bring an installed login node to the checked-out commit: any step not yet done
+    (a newly added one), then the code steps again, then the web stack."""
+    repo = shlex.quote(str(ctx.repo))
+    # The installer runs as root but the checkout belongs to the admin account, and git
+    # refuses another user's repository ("dubious ownership") unless it is marked safe.
+    git = f"git -c safe.directory={repo} -C {repo}"
+    if ctx.login.run(f"{git} status --porcelain").stdout.strip():
+        raise InstallError("the checkout has uncommitted changes; commit, stash or discard "
+                           "them so the upgrade installs a known commit")
+    ran: set[str] = set()
+    for name, step in STEPS:
+        if name in UPGRADE_SKIPPED or (ctx.state.done(name) and name not in ALWAYS):
+            continue
+        _run_step(ctx, name, step, given)
+        ran.add(name)
+    for name, step in ((n, f) for n, f in STEPS if n in ("agent", "db_firewall", "backups")):
+        if name not in ran:
+            _run_step(ctx, name, step, given)
+    ctx.log("==> web_upgrade")
+    web_upgrade(ctx)
+    commit = ctx.out(ctx.login, f"{git} rev-parse HEAD", "<commit>")
+    at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ctx.login.write(f"{CONF}/deployed", f"commit={commit}\nat={at}\n", "0644")
+    ctx.log(f"\nUpgraded to {commit[:12]}; the web container is healthy.")
