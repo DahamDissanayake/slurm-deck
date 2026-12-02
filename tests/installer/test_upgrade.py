@@ -3,6 +3,7 @@
 import json
 import re
 import shlex
+import shutil
 import subprocess
 
 import pytest
@@ -246,6 +247,6 @@ def test_build_web_image_script_is_executable_and_valid():
     assert "\r" not in text
     subprocess.run(["bash", "-n", str(REPO / rel)], check=True)
     mode = subprocess.run(["git", "ls-files", "-s", rel], cwd=REPO, capture_output=True,
-                          text=True).stdout.split()
-    if mode:   # absent when the tests run from an export without git metadata
+                          text=True).stdout.split() if shutil.which("git") else []
+    if mode:   # absent when git or its metadata is not there (a container copy)
         assert mode[0] == "100755"
