@@ -60,8 +60,9 @@ describe("JobsPanel scope and filters", () => {
   it("offers cancel and extend on my jobs only", () => {
     mockFetch({});
     render(<JobsPanel />);
-    expect(screen.getByRole("button", { name: "Extend time" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // Mine shows a card per job of mine, each with its own actions.
+    expect(screen.getAllByRole("button", { name: "Extend time" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Cancel" }).length).toBeGreaterThan(0);
     everyone();
     const mine = screen.getByText("train_1").closest("li") as HTMLElement;
     expect(within(mine).getByRole("link", { name: "Logs" })).toHaveAttribute("href", "/jobs/512");
