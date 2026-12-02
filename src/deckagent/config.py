@@ -38,6 +38,7 @@ class AgentConfig:
     upload_resume_hours: int
     session_ports: tuple[int, int] = (8800, 8999)
     socket_group: str = "sd-agent"
+    backup_dir: str = "/var/backups/slurm-deck"
     resize_script: str = RESIZE_SCRIPT
     admins_file: str = ADMINS_FILE
 
@@ -98,4 +99,5 @@ def load_config(env: Mapping[str, str]) -> AgentConfig:
         session_ports=_port_range(env),
         resize_script=env.get("SD_RESIZE_SCRIPT") or RESIZE_SCRIPT,
         admins_file=env.get("SD_ADMINS_FILE") or ADMINS_FILE,
+        backup_dir=env.get("SD_BACKUP_DIR") or "/var/backups/slurm-deck",
     )
