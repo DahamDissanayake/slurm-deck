@@ -433,12 +433,13 @@ def backups(ctx: Ctx) -> None:
     shared = f"{a['nfs_root'].rstrip('/')}/.admin-backups"
     ctx.login.run("install -d -m 0700 -o root /var/backups/slurm-deck")
     # The sandbox only lets the unit write its folder, so the optional shared copy (admin-only,
-    # BACKUP_COPY_TO_SHARED=1 in backup.env) needs its folder created and listed here.
-    ctx.login.run(f"install -d -m 0700 -o root {shlex.quote(shared)}")
+    # BACKUP_COPY_TO_SHARED=1 in backup.env) is listed here too. The leading "-" lets the unit
+    # start when that folder is missing. The login node can't create it: the NFS export
+    # squashes root, so an admin makes it on the NFS server (see docs/operations/restore.md).
     ctx.login.write("/etc/systemd/system/sd-backup.service", unit)
     ctx.login.run("install -d /etc/systemd/system/sd-backup.service.d")
     ctx.login.write("/etc/systemd/system/sd-backup.service.d/nfs.conf",
-                    f"[Service]\nReadWritePaths={shared}\n")
+                    f"[Service]\nReadWritePaths=-{shared}\n")
     ctx.login.write("/etc/systemd/system/sd-backup.timer", timer)
     ctx.login.run("systemctl daemon-reload && systemctl enable --now sd-backup.timer")
 

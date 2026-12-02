@@ -9,7 +9,9 @@ files per night to `/var/backups/slurm-deck/`, owned by root, mode 0600 in a 070
 
 It keeps the newest 14 (`BACKUP_KEEP`). With `BACKUP_COPY_TO_SHARED=1` in
 `/etc/slurm-deck-web/backup.env` each night is also copied to `$NFS_ROOT/.admin-backups/`
-(admins only). Nothing under `/shared/users` or `/shared/jobs` is part of this backup: those
+(admins only). Create that folder once on the NFS server, as root, before you turn the copy on:
+`install -d -m 0700 -o root <nfs export>/.admin-backups`. The login node can't create it
+because the export squashes root, and the unit skips the path while it's missing. Nothing under `/shared/users` or `/shared/jobs` is part of this backup: those
 are the users' files, and the web app never deletes them.
 
 Check that it ran: `systemctl list-timers sd-backup.timer` and `journalctl -u sd-backup.service`.

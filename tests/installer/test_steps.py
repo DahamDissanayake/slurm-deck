@@ -195,8 +195,9 @@ def test_backups_install_a_root_sandboxed_unit_and_a_timer_in_the_cluster_timezo
     assert f"ExecStart={REPO}/deploy/cluster/sd-backup.sh" in written and "@REPO@" not in written
     assert "User=" not in written
     assert "install -d -m 0700 -o root /var/backups/slurm-deck" in ctx.login.cmds
-    assert "install -d -m 0700 -o root /data/.admin-backups" in ctx.login.cmds
-    assert "[Service]\nReadWritePaths=/data/.admin-backups\n" in ctx.login.inputs
+    # The NFS export squashes root, so the login node never creates the shared folder.
+    assert not any(".admin-backups" in c for c in ctx.login.cmds)
+    assert "[Service]\nReadWritePaths=-/data/.admin-backups\n" in ctx.login.inputs
     assert "systemctl daemon-reload && systemctl enable --now sd-backup.timer" in ctx.login.cmds
 
 
