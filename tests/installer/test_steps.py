@@ -186,12 +186,18 @@ def test_network_waits_for_a_hand_made_forward_and_installs_the_scripts_on_the_g
     assert steps.network(ctx) is False
 
 
-def test_backups_install_a_timer_for_the_admin_account_in_the_cluster_timezone(ctx):
+def test_backups_install_a_root_sandboxed_unit_and_a_timer_in_the_cluster_timezone(ctx):
     ctx.state.data["answers"]["timezone"] = "Asia/Colombo"
+    ctx.state.data["answers"]["nfs_root"] = "/data"
     steps.backups(ctx)
     written = " ".join(ctx.login.inputs)
     assert "OnCalendar=*-*-* 02:30:00 Asia/Colombo" in written and "@CLUSTER_TZ@" not in written
     assert f"ExecStart={REPO}/deploy/cluster/sd-backup.sh" in written and "@REPO@" not in written
+    assert "User=" not in written
+    assert "install -d -m 0700 -o root /var/backups/slurm-deck" in ctx.login.cmds
+    # The NFS export squashes root, so the login node never creates the shared folder.
+    assert not any(".admin-backups" in c for c in ctx.login.cmds)
+    assert "[Service]\nReadWritePaths=-/data/.admin-backups\n" in ctx.login.inputs
     assert "systemctl daemon-reload && systemctl enable --now sd-backup.timer" in ctx.login.cmds
 
 

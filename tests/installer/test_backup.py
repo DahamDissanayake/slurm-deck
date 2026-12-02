@@ -1,5 +1,6 @@
 """sd-backup.sh against a fake docker, and the units that run it. Needs bash (Linux)."""
 
+import re
 import shutil
 import stat
 import subprocess
@@ -92,10 +93,20 @@ def test_it_can_copy_to_the_admin_only_shared_folder(box):
     assert len(list(shared.glob("sd-*.dump"))) == len(list(shared.glob("sd-*-config.tar.gz"))) == 1
 
 
-def test_the_units_run_nightly_as_slurmadmin_with_the_cluster_timezone():
+def test_the_units_run_nightly_with_the_cluster_timezone():
     service = (REPO / "deploy/systemd/sd-backup.service").read_text()
     timer = (REPO / "deploy/systemd/sd-backup.timer").read_text()
-    assert "User=slurmadmin" in service
     assert "ExecStart=@REPO@/deploy/cluster/sd-backup.sh" in service
     assert "EnvironmentFile=-/etc/slurm-deck-web/site.env" in service
     assert "OnCalendar=*-*-* 02:30:00 @CLUSTER_TZ@" in timer and "Persistent=true" in timer
+
+
+def test_unit_runs_as_root_sandboxed():
+    service = (REPO / "deploy/systemd/sd-backup.service").read_text()
+    assert not re.search(r"^User=", service, re.M)
+    assert "AmbientCapabilities" not in service and "CapabilityBoundingSet" not in service
+    for line in ("ProtectSystem=strict", "ProtectHome=read-only", "PrivateTmp=yes",
+                 "NoNewPrivileges=yes", "UMask=0077", "ReadWritePaths=/var/backups/slurm-deck",
+                 "After=docker.service"):
+        assert line in service.splitlines()
+    assert "PrivateNetwork" not in service and "RestrictAddressFamilies" not in service
