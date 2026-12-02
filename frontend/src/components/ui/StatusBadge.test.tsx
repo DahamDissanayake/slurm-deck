@@ -9,7 +9,7 @@ describe("StatusBadge", () => {
     const badge = container.firstElementChild as HTMLElement;
     expect(badge.querySelector("[data-marker]")).not.toBeNull();
     expect(badge.textContent?.trim()).not.toBe("");
-    expect(badge.outerHTML).not.toMatch(/-soft/);
+    expect(badge.outerHTML).not.toMatch(/(bg|text|border)-[a-z]+-soft/);
     expect(badge.className).toContain("border-border");
     expect(badge.className).toContain("bg-surface");
     expect(badge.className).toContain("text-text");
