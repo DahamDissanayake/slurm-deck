@@ -72,6 +72,13 @@ services:
       - "8000"
     volumes:
       - /run/slurm-deck-web:/run/slurm-deck-web:ro
+    healthcheck:
+      # /api/health checks the database and deck-agent; the image has no curl.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -104,7 +111,8 @@ services:
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - web
+      web:
+        condition: service_healthy   # up only once /api/health passes
     restart: unless-stopped
 
 volumes:

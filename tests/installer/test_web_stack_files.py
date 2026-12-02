@@ -63,3 +63,13 @@ def test_caddy_serves_sessions_on_their_own_name():
     assert "flush_interval -1" in block and "/ca.crt" not in block
     caddy_env = _services()["caddy"]["environment"]
     assert caddy_env["SD_SESSION_HOSTNAME"].startswith("${SD_SESSION_HOSTNAME:?")
+
+
+def test_web_has_a_health_check_and_caddy_waits_for_it():
+    services = _services()
+    hc = services["web"]["healthcheck"]
+    assert hc["test"][:3] == ["CMD", "python", "-c"]
+    assert "127.0.0.1:8000/api/health" in hc["test"][3]
+    assert (hc["interval"], hc["timeout"], hc["retries"], hc["start_period"]) == (
+        "10s", "5s", 6, "20s")
+    assert services["caddy"]["depends_on"]["web"]["condition"] == "service_healthy"
