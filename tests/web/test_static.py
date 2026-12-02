@@ -48,6 +48,12 @@ def test_missing_file_paths_are_404_not_index(tmp_path):
     assert c.get("/assets/missing.js").status_code == 404
 
 
+def test_dotted_app_routes_still_get_index(tmp_path):
+    c = _app(tmp_path)
+    assert c.get("/files/project/train.py").text == "<html>app</html>"
+    assert c.get("/jobs/123").text == "<html>app</html>"
+
+
 def test_api_routes_win_and_unknown_api_paths_are_404(tmp_path):
     c = _app(tmp_path)
     assert c.get("/api/ping").json() == {"ok": True}
