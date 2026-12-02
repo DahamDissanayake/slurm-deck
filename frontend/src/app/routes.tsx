@@ -8,10 +8,8 @@ import { Files } from "../pages/Files";
 import { ForgotPassword } from "../pages/ForgotPassword";
 import { Home } from "../pages/Home";
 import { JobDetail } from "../pages/JobDetail";
-import { Jobs } from "../pages/Jobs";
 import { Models } from "../pages/Models";
 import { NewJob } from "../pages/NewJob";
-import { Notify } from "../pages/Notify";
 import { Placeholder } from "../pages/Placeholder";
 import { Services } from "../pages/Services";
 import { SetPassword } from "../pages/SetPassword";
@@ -44,7 +42,8 @@ export function App() {
     return <AppShell><AdminLayout /></AppShell>;
   }
   if (pathname === "/new") return <AppShell><NewJob /></AppShell>;
-  if (pathname === "/notify") return <AppShell><Notify /></AppShell>;
+  if (pathname === "/notify") return <Redirect to="/#notify" />;
+  if (pathname === "/jobs") return <Redirect to="/#jobs" />;
   if (pathname === "/models") return <AppShell><Models /></AppShell>;
   if (pathname === "/services") return <AppShell><Services /></AppShell>;
   if (pathname === "/usage") return <AppShell><Usage /></AppShell>;
@@ -57,12 +56,8 @@ export function App() {
     return <AppShell><Files /></AppShell>;
   }
   const job = match("/jobs/:id", pathname);
-  if (pathname === "/" || pathname === "/jobs" || job) {
-    return (
-      <AppShell>
-        {job ? <JobDetail id={job.id} /> : pathname === "/" ? <Home /> : <Jobs />}
-      </AppShell>
-    );
+  if (pathname === "/" || job) {
+    return <AppShell>{job ? <JobDetail id={job.id} /> : <Home />}</AppShell>;
   }
   const found = PAGES.find(([pattern]) => match(pattern, pathname));
   return (

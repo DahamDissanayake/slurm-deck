@@ -27,6 +27,14 @@ const decode = (s: string) => {
 export function crumbsFor(pathname: string): { title: string; crumbs: Crumb[] } {
   const section = sectionOf(pathname);
   if (!section) return { title: TITLES[pathname] ?? "Not found", crumbs: [] };
+  // New job and a job's page sit under the dashboard, which holds the jobs list.
+  const home = { label: section.label, href: "/" };
+  if (pathname === "/new") return { title: section.label, crumbs: [home, { label: "New job", href: "/new" }] };
+  const job = pathname.match(/^\/jobs\/([^/]+)$/);
+  if (job) {
+    return { title: section.label,
+             crumbs: [home, { label: "Jobs", href: "/#jobs" }, { label: decode(job[1]), href: pathname }] };
+  }
   const rest = pathname.slice(section.href.length).split("/").filter(Boolean);
   // The files workspace shows its own folder path.
   if (!rest.length || section.href === "/files") return { title: section.label, crumbs: [] };

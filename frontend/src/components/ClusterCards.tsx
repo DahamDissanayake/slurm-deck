@@ -115,7 +115,7 @@ function Check({ label, state, detail }: { label: string; state: string; detail?
 /** Scheduler, GPU node and live-stats health checks. */
 export function ClusterCard({ status }: { status: ReturnType<typeof useStatus> }) {
   return (
-    <Card title="Cluster" icon={<ServerIcon />}>
+    <Card title="Health" icon={<ServerIcon />}>
       {body(status, (d) => {
         const node = d.node;
         return (

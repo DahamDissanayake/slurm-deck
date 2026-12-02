@@ -1,8 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
-  BellIcon, ChartIcon, DashboardIcon, EnvIcon, FolderIcon, JobsIcon, ModelIcon, PlusIcon, ServerIcon,
-  ShieldIcon, SidebarIcon, XIcon,
+  ChartIcon, DashboardIcon, EnvIcon, FolderIcon, ModelIcon, ServerIcon, ShieldIcon, SidebarIcon, XIcon,
 } from "../components/icons";
 import { cx, focusRing } from "../components/ui/cx";
 import { IconButton } from "../components/ui/IconButton";
@@ -14,23 +13,23 @@ export type NavItem = { href: string; label: string; icon: ReactNode };
 
 const NAV: NavItem[] = [
   { href: "/", label: "Dashboard", icon: <DashboardIcon /> },
-  { href: "/new", label: "New job", icon: <PlusIcon /> },
-  { href: "/jobs", label: "Jobs", icon: <JobsIcon /> },
   { href: "/files", label: "Files", icon: <FolderIcon /> },
   { href: "/envs", label: "Environments", icon: <EnvIcon /> },
   { href: "/models", label: "Models", icon: <ModelIcon /> },
   { href: "/services", label: "Services", icon: <ServerIcon /> },
   { href: "/usage", label: "Usage", icon: <ChartIcon /> },
-  { href: "/notify", label: "Notify", icon: <BellIcon /> },
 ];
 const ADMIN: NavItem = { href: "/admin", label: "Admin", icon: <ShieldIcon /> };
 
 /** The nav items this role sees, in rail order. */
 export const navFor = (role: string) => (role === "admin" ? [...NAV, ADMIN] : NAV);
 
+// Pages that live under the dashboard now that they have no entry of their own.
+const UNDER_DASHBOARD = ["/new", "/jobs"];
+
 /** The item `pathname` sits under, if any. */
 export const sectionOf = (pathname: string) =>
-  [...NAV, ADMIN].find(({ href }) => (href === "/" ? pathname === "/"
+  UNDER_DASHBOARD.some((p) => pathname === p || pathname.startsWith(`${p}/`)) ? NAV[0] : [...NAV, ADMIN].find(({ href }) => (href === "/" ? pathname === "/"
     : pathname === href || pathname.startsWith(`${href}/`)));
 
 const KEY = "sd-rail";
