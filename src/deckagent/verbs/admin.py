@@ -27,7 +27,8 @@ QOS_NAME = re.compile(r"[A-Za-z0-9_.-]{1,40}")
 QOS_TRES = {"max_pods_per_user": "gres/shard", "max_gpus_per_user": "gres/gpu"}
 AREAS = ("datasets", "models", "envs", "data", "images", "scripts")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-LOGIN_UNITS = ("slurmctld", "slurmdbd", "mariadb", "munge", "deck-agent", "docker")
+LOGIN_UNITS = ("slurmctld", "slurmdbd", "mariadb", "munge", "deck-agent", "docker",
+               "sd-backup.timer", "sd-backup.service", "sd-db-firewall")
 EXISTS = 17       # the publish script's exit code for "that name is taken"
 BAD_SOURCE = 18   # ... for "the source is a link, or leaves the user's folder"
 # $1 source, $2 destination, $3 "1" to replace, $4 <nfs_root>/users. Run as
@@ -328,4 +329,5 @@ def service_status(ctx: RequestContext, payload: dict[str, Any]) -> dict[str, An
         gpu = GpuHost(ctx.config).service_status()
     except AgentError as e:
         gpu_error = e.message
-    return {"login": {u: _unit(u) for u in LOGIN_UNITS}, "gpu": gpu, "gpu_error": gpu_error}
+    return {"login": {u: _unit(u) for u in LOGIN_UNITS}, "gpu": gpu, "gpu_error": gpu_error,
+            "last_backup_at": cluster.last_backup_at(ctx.config)}
