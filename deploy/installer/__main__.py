@@ -1,5 +1,5 @@
 """python3 -m deploy.installer [--check] [--resume] [--answers FILE] [--accept-small]
-                              [--apply-hardening] [--upgrade]
+                              [--apply-hardening] [--upgrade] [--image FILE]
 
 Installs Slurm Deck on the login node. Progress is kept in
 /etc/slurm-deck-web/install-state.json, so after a failure the same command
@@ -29,8 +29,13 @@ def main(argv: list[str] | None = None) -> int:
                     help="apply the cluster hardening after its --check, without asking")
     ap.add_argument("--upgrade", action="store_true",
                     help="reinstall the code of an installed node: agent, firewall, backups, web")
+    ap.add_argument("--image", metavar="FILE",
+                    help="with --upgrade: load this prebuilt web image tar instead of building "
+                         "(deploy/build-web-image.sh)")
     ap.add_argument("--state", default=DEFAULT_PATH, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
+    if args.image and not args.upgrade:
+        ap.error("--image is only valid with --upgrade")
 
     given = json.loads(Path(args.answers).read_text()) if args.answers else {}
     login: steps.Target = steps.Local()
@@ -40,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
 
     ctx = steps.Ctx(login=login, gpu_target=gpu_target, state=State(args.state),
                     repo=Path(__file__).resolve().parents[2], check=args.check,
-                    accept_small=args.accept_small, apply_hardening=args.apply_hardening)
+                    accept_small=args.accept_small, apply_hardening=args.apply_hardening,
+                    image=args.image)
     if args.check:
         ctx.login = steps.Dry(login, ctx.planned)
     try:

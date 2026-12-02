@@ -1,6 +1,7 @@
 """--upgrade: reruns the code steps of an installed login node, never harden."""
 
 import json
+import re
 import shlex
 import subprocess
 
@@ -9,7 +10,7 @@ import pytest
 from deploy.installer import steps
 from deploy.installer.state import State
 from tests.installer import test_steps
-from tests.installer.test_steps import ANSWERS, REPLIES
+from tests.installer.test_steps import ANSWERS, REPLIES, REPO
 
 HEALTHY = "healthy"
 
@@ -177,3 +178,74 @@ def test_cli_check_upgrade_plans_the_commands_in_order(tmp_path, capsys):
     assert order == sorted(order) and len(set(order)) == len(order)
     assert order[0] == 0
     assert "harden" not in "\n".join(planned) and "--apply" not in "\n".join(planned)
+
+
+# --- prebuilt image (the cluster cannot reach npm) ---
+
+def _image_ctx(ctx, monkeypatch, label="abc123"):
+    _fast(ctx)
+    ctx.image = "/srv/web image.tar"
+    monkeypatch.setitem(REPLIES, r"rev-parse HEAD", "abc123\n")
+    monkeypatch.setitem(REPLIES, r"docker image inspect", label + "\n")
+    monkeypatch.setitem(REPLIES, r"docker inspect", HEALTHY + "\n")
+
+
+def test_upgrade_with_image_loads_and_skips_build(ctx, monkeypatch):
+    _image_ctx(ctx, monkeypatch)
+    steps.web_upgrade(ctx)
+    cmds = _cmds(ctx)
+    joined = " ".join(cmds)
+    assert any(re.search(r"docker tag slurm-deck-web:local slurm-deck-web:pre-\d{12}", c)
+               for c in cmds)
+    assert f"docker load -i {shlex.quote('/srv/web image.tar')}" in joined
+    assert "docker image inspect slurm-deck-web:local" in joined
+    assert "org.slurmdeck.commit" in joined
+    assert "up -d --no-build" in joined
+    assert "docker compose build" not in joined
+    assert "registry.npmjs.org" not in joined
+    assert any("builder prune" in c for c in cmds)
+
+
+def test_image_label_mismatch_is_refused(ctx, monkeypatch):
+    _image_ctx(ctx, monkeypatch, label="deadbeef")
+    with pytest.raises(steps.InstallError, match="deadbeef"):
+        steps.web_upgrade(ctx)
+    assert not any("up -d" in c for c in _cmds(ctx))
+
+
+def test_image_check_mode_plans_without_failing(ctx, monkeypatch):
+    ctx.image = "/srv/web.tar"
+    ctx.check = True
+    ctx.login = steps.Dry(ctx.login, ctx.planned)
+    steps.web_upgrade(ctx)
+    planned = " ".join(ctx.planned)
+    assert "docker load -i /srv/web.tar" in planned and "up -d --no-build" in planned
+
+
+def test_no_image_and_npm_unreachable_is_refused(ctx, monkeypatch):
+    _fast(ctx)
+    ctx.login.codes[r"registry\.npmjs\.org"] = 7
+    with pytest.raises(steps.InstallError, match="--image"):
+        steps.web_upgrade(ctx)
+    assert not any("docker compose build" in c for c in _cmds(ctx))
+
+
+def test_no_image_and_npm_reachable_builds(ctx, monkeypatch):
+    _fast(ctx)
+    monkeypatch.setitem(REPLIES, r"docker inspect", HEALTHY + "\n")
+    steps.web_upgrade(ctx)
+    cmds = _cmds(ctx)
+    assert any("curl -s -o /dev/null -m 10 https://registry.npmjs.org/" in c for c in cmds)
+    assert any("docker compose build" in c for c in cmds)
+
+
+def test_build_web_image_script_is_executable_and_valid():
+    rel = "deploy/build-web-image.sh"
+    text = (REPO / rel).read_text()
+    assert text.startswith("#!/usr/bin/env bash") and "set -euo pipefail" in text
+    assert "\r" not in text
+    subprocess.run(["bash", "-n", str(REPO / rel)], check=True)
+    mode = subprocess.run(["git", "ls-files", "-s", rel], cwd=REPO, capture_output=True,
+                          text=True).stdout.split()
+    if mode:   # absent when the tests run from an export without git metadata
+        assert mode[0] == "100755"
