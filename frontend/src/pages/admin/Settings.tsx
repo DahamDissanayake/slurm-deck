@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { type SettingsReply, type SettingValues, adminOps } from "../../api/adminOps";
 import { ApiError } from "../../api/client";
+import { Link } from "../../app/navigation";
 import { Card } from "../../components/ui/Card";
 import { Button } from "../../components/ui/Button";
 import { ErrorState } from "../../components/ui/ErrorState";
@@ -33,10 +34,10 @@ function problem([key, , kind, low, high]: (typeof FIELDS)[number], v: string, p
   return v !== "" && Number.isInteger(n) && n >= low && n <= top ? "" : `Use a whole number from ${low} to ${top}.`;
 }
 
-const TOGGLES: [Key, string][] = [["mail_enabled", "Send email"], ["terminal_jobs_enabled", "Allow terminal sessions"]];
+const TOGGLES: [Key, string][] = [["terminal_jobs_enabled", "Allow terminal sessions"]];
 const GROUPS: [string, Key[]][] = [
   ["Jobs", ["default_time_limit", "extension_cap_hours", "submit_rate_per_hour", "terminal_jobs_enabled"]],
-  ["Email and alerts", ["mail_enabled", "disk_alert_percent"]],
+  ["Alerts", ["disk_alert_percent"]],
   ["Site", ["cluster_location", "maintenance_banner"]],
 ];
 
@@ -99,6 +100,10 @@ export function Settings() {
                 {errors[f[0]] && <span role="alert" className="mt-1 block text-danger">{errors[f[0]]}</span>}
               </label>
             ))}
+            {legend === "Alerts" && (
+              <p className="text-text-dim">Sending, the contact address and the mail log are on the{" "}
+                <Link href="/admin/emails" className="text-accent underline">Emails page</Link>.</p>
+            )}
             {TOGGLES.filter(([k]) => keys.includes(k)).map(([k, text]) => (
               <label key={k} className="flex items-center gap-2 text-text">
                 <input type="checkbox" checked={form[k] === true} onChange={(e) => setForm({ ...form, [k]: e.target.checked })} />

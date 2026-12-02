@@ -38,7 +38,7 @@ def usage(agent, monkeypatch):
     monkeypatch.setattr(usage_mod, "_ops_identity", lambda caller, config: _ident("sd-ops"))
     monkeypatch.setattr(usage_mod, "run_as", run_as)
     monkeypatch.setattr(slurmcmd, "run_as", run_as)
-    usage_mod._disk_cache.clear()
+    usage_mod._disk_runs.clear()
     return agent
 
 
@@ -65,19 +65,31 @@ def test_cluster_usage_is_admin_only_and_grouped_by_user(usage):
     assert "-a" in usage.calls()
 
 
-def test_disk_usage_counts_both_trees_and_is_cached(usage):
-    (usage.dir / "du.users").write_text(
-        f"900\t{usage.dir}/shared/users/amasha\n300\t{usage.dir}/shared/users/hassan\n"
-        f"1300\t{usage.dir}/shared/users\n")
-    (usage.dir / "du.jobs").write_text(
-        f"100\t{usage.dir}/shared/jobs/amasha\n50\t{usage.dir}/shared/jobs/kasun\n"
-        f"160\t{usage.dir}/shared/jobs\n")
+def _measured(usage, **payload):
+    """Call admin.disk_usage until the background run is done."""
+    import time
+
+    for _ in range(100):
+        r = usage.call("admin.disk_usage", payload, as_="admin:dinuka")
+        if not r["measuring"]:
+            return r
+        time.sleep(0.05)
+    raise AssertionError("the measurement never finished")
+
+
+def test_disk_usage_counts_both_trees_and_is_kept(usage):
+    d = usage.dir
+    (d / "du.users").write_text(f"900\t{d}/shared/users/amasha\n300\t{d}/shared/users/hassan\n"
+                                f"1300\t{d}/shared/users\n")
+    (d / "du.jobs").write_text(f"100\t{d}/shared/jobs/amasha\n50\t{d}/shared/jobs/kasun\n"
+                               f"160\t{d}/shared/jobs\n")
     assert _status(usage, "admin.disk_usage") == 403
-    r = usage.call("admin.disk_usage", as_="admin:dinuka")
+    r = _measured(usage)
     assert r["users"] == [
         {"user": "amasha", "bytes": 1000, "users_bytes": 900, "jobs_bytes": 100},
         {"user": "hassan", "bytes": 300, "users_bytes": 300, "jobs_bytes": 0},
         {"user": "kasun", "bytes": 50, "users_bytes": 0, "jobs_bytes": 50}]
     assert r["total_bytes"] == 1350 and ("sd-ops", "du") in usage.ran
+    assert r["measured_at"] and r["error"] is None
     usage.call("admin.disk_usage", as_="admin:dinuka")
     assert usage.calls().count("du -b") == 2   # one per tree, not per call

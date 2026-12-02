@@ -25,5 +25,7 @@ def cluster(ctx: Admin, request: Request, days: int = 30) -> Any:
 
 
 @router.get("/api/admin/disk-usage")
-def disk_usage(ctx: Admin, request: Request) -> Any:
-    return agent_call(request.app.state.agent, "admin.disk_usage", {}, ctx.raw_token)
+def disk_usage(ctx: Admin, request: Request, refresh: bool = False) -> Any:
+    """Never waits for du: the agent measures in the background and says so (measuring)."""
+    return agent_call(request.app.state.agent, "admin.disk_usage", {"refresh": refresh},
+                      ctx.raw_token)
