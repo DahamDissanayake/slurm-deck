@@ -17,6 +17,7 @@ SD_E2E_RETURNING_USER   a staged old folder for scenario 11 (else scenario 11 sk
 SD_E2E_DISRUPTIVE=1     allow scenario 12 (drains and resumes the node)
 SD_E2E_UPLOAD_GB        size of the scenario 2 stand-in upload (default 20)
 SD_E2E_JOB_WAIT         seconds to wait for a job to start or end (default 1800)
+(test_ops_smoke.py has its own settings, listed in its docstring.)
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import pytest
 from e2e_support import Accounts, Api, Site
 
 if os.environ.get("SD_E2E") != "1":
-    collect_ignore = ["test_scenarios.py"]
+    collect_ignore = ["test_scenarios.py", "test_ops_smoke.py"]
 
 
 @pytest.fixture(scope="session")
